@@ -1,6 +1,6 @@
 {
   "name": "@waysdrop/chat",
-  "version": "1.0.14",
+  "version": "1.1.0",
   "description": "Floating support chat widget for React apps",
   "license": "UNLICENSED",
   "homepage": "https://waysdrop.com",
@@ -24,7 +24,9 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "prepare": "tsup"
+    "prepare": "tsup",
+    "test": "node scripts/test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "peerDependencies": {
     "react": ">=18",

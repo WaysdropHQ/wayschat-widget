@@ -1,7 +1,10 @@
 import { useEffect, useCallback } from 'react'
 import { createSocket, getSocket, getCurrentSocket, destroySocket } from '../lib/socket'
 import { saveVisitorId, uploadFile } from '../lib/upload'
+import { toChatMessage } from '../lib/attachments'
 import { useChatStore } from '../store/chatStore'
+import { useWaysAiStore } from '../waysai/store'
+import { parseCardUpdates, parseStrip } from '../waysai/parse'
 import type {
   ChatConfig,
   ConnectedPayload,
@@ -14,6 +17,17 @@ import type {
   VisitorInfo,
   ChatStatus,
 } from '../types'
+
+/** A WaysAI event is for the open chat when its chatId is the support chat's or WaysAI's current one (or neither is known yet). */
+const isCurrentChat = (chatId: unknown): boolean => {
+  if (typeof chatId !== 'string') return false
+  const known = [useChatStore.getState().chatId, useWaysAiStore.getState().home?.chat?.id].filter(
+    (id): id is string => typeof id === 'string',
+  )
+  return known.length === 0 || known.includes(chatId)
+}
+
+const MAX_STREAMED_CHARS = 20_000
 
 const RESOLVED_ACTIONS = new Set(['RESOLVED', 'AI_RESOLVED'])
 
@@ -66,14 +80,36 @@ export const useChat = (config: ChatConfig) => {
     socket.on('support-message-sent', (payload: SupportMessageSentPayload) => {
       setChatId(payload.chatId)
       setChatStatus(null)
-      addMessage(payload.message)
+      addMessage(toChatMessage(payload.message))
     })
 
     socket.on('support-new-message', (payload: SupportNewMessagePayload) => {
       setChatId(payload.chatId)
       setChatStatus(null)
       setTypingActor(null)
-      addMessage(payload.message)
+      const message = toChatMessage(payload.message)
+      // The finished reply replaces what was streamed under the same id.
+      useWaysAiStore.getState().clearStreaming(message.id)
+      addMessage(message)
+    })
+
+    // The reply as it is written: `text` is the whole reply so far, so a lost or repeated event does no harm.
+    socket.on('waysai-delta', (payload: unknown) => {
+      if (typeof payload !== 'object' || payload === null) return
+      const { chatId, messageId, text } = payload as Record<string, unknown>
+      if (typeof messageId !== 'string' || typeof text !== 'string' || !isCurrentChat(chatId)) return
+      setTypingActor(null)
+      useWaysAiStore.getState().setStreaming(messageId, text.slice(0, MAX_STREAMED_CHARS))
+    })
+
+    // Another device or a background change: cards are replaced by cardId when the rev is higher.
+    socket.on('waysai-updated', (payload: unknown) => {
+      if (typeof payload !== 'object' || payload === null) return
+      const { chatId, cards, strip } = payload as Record<string, unknown>
+      const waysai = useWaysAiStore.getState()
+      if (isCurrentChat(chatId)) waysai.applyCards(parseCardUpdates(cards))
+      const nextStrip = strip == null ? null : parseStrip(strip)
+      if (nextStrip) waysai.setStrip(nextStrip)
     })
 
     socket.on('support-typing', (payload: SupportTypingServerPayload) => {
@@ -83,7 +119,10 @@ export const useChat = (config: ChatConfig) => {
     })
 
     socket.on('support-chat-updated', (payload: SupportChatUpdatedPayload) => {
-      if (chatId && payload.chat.id !== chatId) return
+      // Read the store, not the render-time `chatId`: this handler is bound
+      // once per socket, so a captured value stays stale (null) for good.
+      const currentChatId = useChatStore.getState().chatId
+      if (currentChatId && payload.chat.id !== currentChatId) return
 
       if (RESOLVED_ACTIONS.has(payload.action)) {
         setChatStatus('RESOLVED')
@@ -120,6 +159,7 @@ export const useChat = (config: ChatConfig) => {
     return () => {
       destroySocket()
       reset()
+      useWaysAiStore.getState().reset()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.serverUrl, config.token])

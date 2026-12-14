@@ -6,6 +6,7 @@ import React, {
   KeyboardEvent,
 } from "react";
 import { css, keyframes } from "@emotion/css";
+import { PlusMenu } from "../waysai/ui/Menus";
 
 const spin = keyframes`
   to { transform: rotate(360deg); }
@@ -19,6 +20,9 @@ interface Props {
   isClosed?: boolean;
   /** Accepted MIME types string e.g. "image/*,application/pdf". Defaults to common types. */
   acceptedFileTypes?: string;
+  /** WaysAI is on: the + menu (attach and the server's actions) replaces the paperclip. */
+  withMenu?: boolean;
+  placeholder?: string;
 }
 
 const DEFAULT_ACCEPT =
@@ -40,6 +44,8 @@ export const ChatInput: React.FC<Props> = ({
   disabled,
   isClosed,
   acceptedFileTypes = DEFAULT_ACCEPT,
+  withMenu,
+  placeholder = "Type a message...",
 }) => {
   const [value, setValue] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -229,6 +235,8 @@ export const ChatInput: React.FC<Props> = ({
             </div>
           )}
           <button
+            type="button"
+            aria-label="Remove attachment"
             className={styles.removeFile}
             onClick={() => {
               setPendingFile(null);
@@ -252,25 +260,31 @@ export const ChatInput: React.FC<Props> = ({
       )}
 
       <div className={styles.inputRow}>
-        <button
-          className={styles.attachBtn}
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isLocked}
-          type="button"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        {withMenu ? (
+          <PlusMenu onAttach={() => fileInputRef.current?.click()} disabled={isLocked} />
+        ) : (
+          <button
+            className={styles.attachBtn}
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLocked}
+            type="button"
+            aria-label="Attach a file"
           >
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-          </svg>
-        </button>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+          </button>
+        )}
 
         <input
           ref={fileInputRef}
@@ -287,7 +301,8 @@ export const ChatInput: React.FC<Props> = ({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
-          placeholder="Type a message..."
+          placeholder={placeholder}
+          aria-label="Message"
           disabled={isLocked}
           rows={1}
         />
@@ -297,6 +312,8 @@ export const ChatInput: React.FC<Props> = ({
           onClick={handleSend}
           disabled={!canSend}
           type="button"
+          aria-label="Send message"
+          aria-busy={uploading || undefined}
         >
           {uploading ? (
             <span className={styles.spinner} />
@@ -380,12 +397,11 @@ const styles = {
   `,
   removeFile: css`
     position: absolute;
-    top: -6px;
-    right: -6px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--wds-fg);
+    top: -22px;
+    right: -22px;
+    width: 44px;
+    height: 44px;
+    background: none;
     color: var(--wds-bg);
     border: none;
     cursor: pointer;
@@ -393,15 +409,25 @@ const styles = {
     align-items: center;
     justify-content: center;
     padding: 0;
+    &::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--wds-fg);
+    }
+    svg { position: relative; }
+    &:focus-visible { outline: 2px solid var(--wds-primary); outline-offset: -4px; border-radius: 50%; }
   `,
   inputRow: css`
     display: flex;
     align-items: flex-end;
-    gap: 6px;
+    gap: 2px;
     background: var(--wds-muted-bg);
     border: 1px solid var(--wds-border);
     border-radius: 14px;
-    padding: 4px 4px 4px 8px;
+    padding: 0 0 0 2px;
     transition: border-color 0.15s;
     &:focus-within {
       border-color: var(--wds-primary);
@@ -413,17 +439,19 @@ const styles = {
     border: none;
     cursor: pointer;
     color: var(--wds-muted);
-    padding: 5px;
-    border-radius: 8px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    margin-bottom: 3px;
     transition: color 0.15s;
     &:hover:not(:disabled) {
       color: var(--wds-primary);
     }
+    &:focus-visible { outline: 2px solid var(--wds-primary); outline-offset: 0; }
     &:disabled {
       opacity: 0.35;
       cursor: not-allowed;
@@ -436,7 +464,7 @@ const styles = {
     flex: 1;
     resize: none;
     border: none;
-    padding: 6px 0;
+    padding: 10px 0;
     font-size: 0.875rem;
     font-family: inherit;
     line-height: 1.5;
@@ -444,7 +472,7 @@ const styles = {
     color: var(--wds-fg);
     outline: none;
     overflow-y: auto;
-    min-height: 32px;
+    min-height: 44px;
     max-height: ${AUTO_GROW_MAX}px;
     &::placeholder {
       color: var(--wds-muted);
@@ -457,17 +485,17 @@ const styles = {
   sendBtn: css`
     background: var(--wds-primary);
     border: none;
-    border-radius: 10px;
-    width: 34px;
-    height: 34px;
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    color: #fff;
+    color: var(--wds-on-primary);
     flex-shrink: 0;
     transition: opacity 0.15s;
-    margin-bottom: 1px;
+    &:focus-visible { outline: 2px solid var(--wds-primary); outline-offset: 2px; }
     &:disabled {
       opacity: 0.35;
       cursor: not-allowed;
@@ -479,8 +507,8 @@ const styles = {
   spinner: css`
     width: 14px;
     height: 14px;
-    border: 2px solid rgba(255, 255, 255, 0.3);
-    border-top-color: #fff;
+    border: 2px solid color-mix(in oklch, var(--wds-on-primary) 30%, transparent);
+    border-top-color: var(--wds-on-primary);
     border-radius: 50%;
     animation: ${spin} 0.7s linear infinite;
     display: block;

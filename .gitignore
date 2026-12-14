@@ -23,3 +23,7 @@ npm-debug.log*
 
 # TypeScript
 *.tsbuildinfo
+
+# Widget harness bundle
+dev/.out/
+

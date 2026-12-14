@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Widget harness</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; min-height: 100vh; background: #fff; color: #111; }
+      body.dark { background: #0d0d0d; color: #eee; }
+      main { padding: 32px; max-width: 720px; }
+    </style>
+  </head>
+  <body>
+    <main><h1>Site content</h1><p>The widget is the bubble at the bottom right.</p><button id="before">A button before the widget</button></main>
+    <div id="root"></div>
+    <script type="module" src="/harness.js"></script>
+  </body>
+</html>

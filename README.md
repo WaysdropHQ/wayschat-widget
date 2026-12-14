@@ -49,8 +49,33 @@ type ChatConfig = {
   visitorId?: string      // Pass a returning visitor's ID to restore chat history
   theme?: 'light' | 'dark' | 'system'  // defaults to 'system'
   primaryColor?: string   // any valid CSS color — defaults to Waysdrop blue
+  webSession?: boolean    // signed in by an httpOnly cookie (no token): send it, and X-Waysdrop-Client: web, to apiUrl only
 }
 ```
+
+## WaysAI
+
+When the server has WaysAI for the person, the chat becomes WaysAI. It works for signed-in customers, stores and couriers (one profile switcher), and for guests with guest tasks only.
+
+- **Cards.** The server sends cards (`ITEMS` as carousel, list, grid or picker, `CHANGES`, `STATS`, `QUESTION`, `BUTTONS`, `UPLOAD`, `FORM`, `LINK`) in a message's `attachments`. They go through a strict parser (`src/waysai/parse.ts`): what it does not understand is dropped, it never throws, and server text is only ever rendered as text. A card with a higher `rev` replaces the older one by `cardId`.
+- **Actions.** One tap sends one request with one `Idempotency-Key`; a retry of the same tap sends the same key. Problems (expired, changed, no permission, offline) show where the tap was made. `OPEN` links open in the same tab for our own site and only `https` links otherwise.
+- **Guests** prove who they are with `X-Visitor-Id` on every `/v2/waysai/*` call. Signed-in people use the `token`, or the cookie with `webSession: true`.
+- The panel, the answer tray and the history are loaded when the chat first opens, so the closed widget stays small.
+
+### Try it without a server
+
+`dev/` holds a mock server with a fixture for every card and problem, and a harness page:
+
+```bash
+node dev/mock-server.mjs   # port 4010 (needs socket.io from a sibling checkout, see the file)
+node dev/build.mjs         # bundles dev/harness.tsx into dev/.out
+```
+
+Open `dev/.out/index.html` through a static server; `?theme=dark` and `?as=guest` switch the mode.
+
+### Tests
+
+`npm test` runs the unit tests (`src/**/*.test.ts`) with node's own runner; `npm run typecheck` checks all code, tests included.
 
 **Visitor flow** — when `token` is omitted, the widget assigns the user a `visitorId` on first connect and persists it to `localStorage` automatically. On subsequent loads, it reads it back. You can also manage this yourself:
 

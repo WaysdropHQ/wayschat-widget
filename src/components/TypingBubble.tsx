@@ -7,13 +7,13 @@ interface Props {
 }
 
 export const TypingBubble: React.FC<Props> = ({ actor }) => {
-  const label = actor === 'WAYSAI' ? 'Support' : 'Support'
+  const label = actor === 'WAYSAI' ? 'WaysAI' : 'Support'
 
   return (
     <div className={styles.row}>
       <div className={styles.group}>
         <span className={styles.botLabel}>{label}</span>
-        <div className={styles.bubble} aria-label="typing">
+        <div className={styles.bubble} role="img" aria-label="Typing">
           <span className={styles.dot(0)} />
           <span className={styles.dot(1)} />
           <span className={styles.dot(2)} />
@@ -53,8 +53,9 @@ const styles = {
     border-top-left-radius: 4px;
     border-top-right-radius: 18px;
     padding: 12px 14px;
-    background: var(--wds-primary);
-    color: #fff;
+    background: var(--wds-surface);
+    color: var(--wds-fg);
+    border: 1px solid var(--wds-border);
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -64,9 +65,10 @@ const styles = {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--wds-muted);
     display: inline-block;
     animation: ${bounce} 1.1s ease-in-out infinite;
     animation-delay: ${i * 0.16}s;
+    @media (prefers-reduced-motion: reduce) { animation: none; opacity: 0.7; }
   `,
 }
