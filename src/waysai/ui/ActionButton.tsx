@@ -4,7 +4,7 @@ import { useWaysAi } from '../controller'
 import { useWaysAiStore } from '../store'
 import type { Action } from '../types'
 import { Icon } from './icons'
-import { problemMessage } from './useProblem'
+import { currentProblem, problemMessage } from './useProblem'
 import { ui } from './styles'
 
 /** True once `expiresAt` has passed. One timer, set for the moment of expiry. */
@@ -58,13 +58,7 @@ export const ActionButton: React.FC<ButtonProps> = ({ action, style, disabled, o
 /** The first problem among these actions, shown where the person tapped. */
 export const ProblemNote: React.FC<{ actions: readonly Action[] }> = ({ actions }) => {
   const waysai = useWaysAi()
-  const found = useWaysAiStore((s) => {
-    for (const a of actions) {
-      const p = s.problems[a.id]
-      if (p) return p
-    }
-    return null
-  })
+  const found = useWaysAiStore((s) => currentProblem(s, actions))
   if (!found) return null
   const { problem } = found
   const again = 'again' in problem ? problem.again : null

@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { css, keyframes } from "@emotion/css";
 import { ChatMessage, SupportTypingActor } from "../types";
 import { MessageBubble } from "./MessageBubble";
@@ -6,7 +6,10 @@ import { TypingBubble } from "./TypingBubble";
 import { ChatInput } from "./ChatInput";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useWaysAi } from "../waysai/controller";
-import { useWaysAiStore } from "../waysai/store";
+import { latestCard, useWaysAiStore } from "../waysai/store";
+import { answerAction } from "../waysai/ui/OtherCards";
+import { checkRange, typedToScaled } from "../waysai/numbers";
+import type { QuestionCard } from "../waysai/types";
 import { Icon } from "../waysai/ui/icons";
 import { ProfileSwitcher, Suggestions } from "../waysai/ui/Menus";
 import { StripView } from "../waysai/ui/Strip";
@@ -31,6 +34,15 @@ interface Props {
   typingActor: Exclude<SupportTypingActor, "USER"> | null;
   acceptedFileTypes?: string;
 }
+
+/** The unanswered question (with something to type) in the newest WaysAI message, at its latest version. */
+const openQuestion = (message: ChatMessage | undefined, cards: Parameters<typeof latestCard>[0]): QuestionCard | null => {
+  for (const c of message?.cards ?? []) {
+    const now = latestCard(cards, c);
+    if (now.type === "QUESTION" && !now.answered && now.input) return now;
+  }
+  return null;
+};
 
 const reduceMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -105,6 +117,9 @@ export const ChatScreen: React.FC<Props> = ({
   const [older, setOlder] = useState<"idle" | "loading" | "failed">("idle");
   const [spoken, setSpoken] = useState("");
   const seenLast = useRef<string | null>(null);
+  const cards = useWaysAiStore((s) => s.cards);
+  const lastBot = useMemo(() => [...messages].reverse().find((m) => m.senderRole === "BOT"), [messages]);
+  const question = useMemo(() => openQuestion(lastBot, cards), [lastBot, cards]);
 
   const smooth = (): ScrollBehavior => (reduceMotion() ? "auto" : "smooth");
 
@@ -123,6 +138,11 @@ export const ChatScreen: React.FC<Props> = ({
     if (seenLast.current === last.id) return;
     seenLast.current = last.id;
     if (last.senderRole === "BOT" && last.content) setSpoken(last.content.replace(/[*_`#>]/g, "").slice(0, 300));
+    // A question that arrives live opens its answer tray (the keypad, the list). History does not.
+    const asked = last.senderRole === "BOT" ? openQuestion(last, useWaysAiStore.getState().cards) : null;
+    const action = asked ? answerAction(asked) : null;
+    if (action && !useWaysAiStore.getState().tray) waysai.tap(action);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
   // The strip's "jump": scroll to the message, load older ones when it isn't here yet.
@@ -183,6 +203,19 @@ export const ChatScreen: React.FC<Props> = ({
 
   const sendText = (text: string) => {
     setHistoryOpen(false);
+    // With a question waiting, a typed answer that fits it goes to the question; anything else is a normal message.
+    const accepts = question?.input?.accepts;
+    if (question?.input && accepts?.type === "TEXT" && text.length <= accepts.maxLength) {
+      void waysai.run(question.input.submit, { type: "TEXT", value: text });
+      return;
+    }
+    if (question?.input && accepts?.type === "NUMBER" && accepts.rows.length === 0) {
+      const scaled = typedToScaled(text.replace(/,/g, ""), accepts.scale);
+      if (scaled !== null && checkRange(scaled, accepts.min, accepts.max) === "OK") {
+        void waysai.run(question.input.submit, { type: "NUMBER", value: scaled });
+        return;
+      }
+    }
     onSendText(text);
   };
 
@@ -250,7 +283,7 @@ export const ChatScreen: React.FC<Props> = ({
         </button>
       </div>
 
-      {isWaysAi && (home?.profiles.length ?? 0) > 1 && (
+      {isWaysAi && !tray && (home?.profiles.length ?? 0) > 1 && (
         <div className={styles.profileRow}>
           <span className={styles.profileLabel}>Acting as</span>
           <ProfileSwitcher />
@@ -318,7 +351,7 @@ export const ChatScreen: React.FC<Props> = ({
           <InputTray />
         </Suspense>
       )}
-      {isWaysAi && !tray && <StripView />}
+      {isWaysAi && !tray && !historyOpen && <StripView />}
       {showSuggestions && <Suggestions actions={home?.suggestions ?? []} />}
 
       <ChatInput
@@ -328,7 +361,7 @@ export const ChatScreen: React.FC<Props> = ({
         isClosed={isClosed}
         acceptedFileTypes={acceptedFileTypes}
         withMenu={isWaysAi}
-        placeholder={isWaysAi ? (tray ? "Or type your answer" : "Ask WaysAI or type a command") : undefined}
+        placeholder={isWaysAi ? (question || tray ? "Type your answer" : "Ask WaysAI or type a command") : undefined}
       />
 
       <div className={ui.srOnly} role="status" aria-live="polite" aria-atomic="true">

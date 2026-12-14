@@ -48,7 +48,7 @@ export const TextEditor: React.FC<{
   const send = () => value.trim() && onSubmit({ type: 'TEXT', value: value.trim() })
   return (
     <div className={styles.stack}>
-      <label htmlFor={id} className={ui.heading}>{label}</label>
+      <label htmlFor={id} className={ui.srOnly}>{label}</label>
       <input
         id={id}
         ref={ref}
@@ -97,7 +97,7 @@ export const ChoiceEditor: React.FC<{
   const toggle = (v: string) => setPicked((p) => (input.many ? (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]) : [v]))
   return (
     <div className={styles.stack} role={input.many ? 'group' : 'radiogroup'} aria-label={label}>
-      <span className={ui.heading}>{label}</span>
+      <span className={ui.srOnly}>{label}</span>
       {input.options.map((o) => (
         <button
           key={o.value}
@@ -210,7 +210,7 @@ export const FileEditor: React.FC<{
   const [uploadId, setUploadId] = useState<string | null>(null)
   return (
     <div className={styles.stack}>
-      <span className={ui.heading}>{label}</span>
+      <span className={ui.srOnly}>{label}</span>
       <FileDrop accept={input.accept} maxBytes={input.maxBytes} label="Choose a file" onUploaded={setUploadId} />
       {error && <p className={ui.problem} role="alert">{error}</p>}
       <SubmitRow label={submitLabel} disabled={!uploadId} busy={busy} onCancel={onCancel} onSubmit={() => uploadId && onSubmit({ type: 'FILE', uploadId })} />

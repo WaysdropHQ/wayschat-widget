@@ -121,7 +121,7 @@ export default InputTray
 const styles = {
   tray: css`
     flex-shrink: 0;
-    max-height: 70%;
+    max-height: 82%;
     overflow-y: auto;
     padding: 12px 14px 14px;
     background: var(--wds-surface);

@@ -10,10 +10,12 @@ export type Tray = {
 }
 
 export type ProblemView = {
+  /** When it was set (ms), so the newest problem wins over an older one on the same card. */
+  readonly at: number
   readonly problem: ActionProblem | { readonly code: 'OFFLINE' | 'TIMEOUT' | 'FAILED' }
 }
 
-type WaysAiState = {
+export type WaysAiState = {
   /** 'idle': not asked yet. 'unavailable': the server has no WaysAI; the widget stays a plain chat. */
   homeStatus: 'idle' | 'loading' | 'ready' | 'unavailable'
   home: WaysAiHome | null
@@ -25,6 +27,8 @@ type WaysAiState = {
   /** Action ids with a request in flight. */
   busy: Readonly<Record<string, true>>
   problems: Readonly<Record<string, ProblemView>>
+  /** When each action was last started (ms): a problem older than a later tap is stale. */
+  started: Readonly<Record<string, number>>
   /** The reply as it is written, by message id. */
   streaming: Readonly<Record<string, string>>
   tray: Tray | null
@@ -41,7 +45,7 @@ type WaysAiActions = {
   setStrip: (strip: Strip | null) => void
   applyCards: (updates: readonly CardUpdate[]) => void
   setBusy: (actionId: string, busy: boolean) => void
-  setProblem: (actionId: string, problem: ProblemView | null) => void
+  setProblem: (actionId: string, problem: ProblemView['problem'] | null) => void
   setStreaming: (messageId: string, text: string) => void
   clearStreaming: (messageId?: string) => void
   openTray: (tray: Tray | null) => void
@@ -60,6 +64,7 @@ const initial: WaysAiState = {
   cards: {},
   busy: {},
   problems: {},
+  started: {},
   streaming: {},
   tray: null,
   announcement: '',
@@ -89,12 +94,12 @@ export const useWaysAiStore = create<WaysAiState & WaysAiActions>((set) => ({
       const next = { ...state.busy }
       if (busy) next[actionId] = true
       else delete next[actionId]
-      return { busy: next }
+      return busy ? { busy: next, started: { ...state.started, [actionId]: Date.now() } } : { busy: next }
     }),
   setProblem: (actionId, problem) =>
     set((state) => {
       const next = { ...state.problems }
-      if (problem) next[actionId] = problem
+      if (problem) next[actionId] = { at: Date.now(), problem }
       else delete next[actionId]
       return { problems: next }
     }),
@@ -116,7 +121,7 @@ export const useWaysAiStore = create<WaysAiState & WaysAiActions>((set) => ({
   openTray: (tray) => set({ tray }),
   announce: (announcement) => set({ announcement }),
   jump: (messageId, cardId) => set((state) => ({ jumpTo: { messageId, cardId, n: (state.jumpTo?.n ?? 0) + 1 } })),
-  resetThread: () => set({ cards: {}, busy: {}, problems: {}, streaming: {}, tray: null, jumpTo: null }),
+  resetThread: () => set({ cards: {}, busy: {}, problems: {}, started: {}, streaming: {}, tray: null, jumpTo: null }),
   reset: () => set(initial),
 }))
 

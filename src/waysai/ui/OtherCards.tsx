@@ -2,12 +2,11 @@ import React, { useId, useState } from 'react'
 import { css } from '@emotion/css'
 import { useWaysAi } from '../controller'
 import { useWaysAiStore } from '../store'
-import type { ButtonsCard, ChangesCard, FormCard, LinkCard, QuestionCard, StatsCard, UploadCard } from '../types'
+import type { Action, ButtonsCard, ChangesCard, FormCard, LinkCard, QuestionCard, StatsCard, UploadCard } from '../types'
 import { ActionButton, ActionRow, ProblemNote } from './ActionButton'
-import { ChoiceEditor, FileDrop, FormFields, SubmitRow, TextEditor } from './Editors'
+import { FileDrop, FormFields, SubmitRow } from './Editors'
 import { Icon } from './icons'
 import { cardCss, focusRing, tone, ui } from './styles'
-import { NumberPad } from './NumberPad'
 import { useProblem } from './useProblem'
 import { openLink } from '../links'
 import { ItemsCardView } from './ItemsCardView'
@@ -103,10 +102,15 @@ const AboutItem: React.FC<{ item: Item }> = ({ item }) => (
   />
 )
 
+/** The tray action for answering a question: its submit button, asking for what the card accepts. */
+export const answerAction = (card: QuestionCard): Action | null =>
+  card.input ? { ...card.input.submit, do: { type: 'INPUT', input: card.input.accepts } } : null
+
 export const QuestionCardView: React.FC<{ card: QuestionCard }> = ({ card }) => {
   const waysai = useWaysAi()
+  const answer = card.answered ? null : answerAction(card)
   const submit = card.input?.submit
-  const { busy, message } = useProblem(submit ? [submit] : [])
+  const busy = useWaysAiStore((s) => (submit ? submit.id in s.busy : false))
   return (
     <section className={styles.card} aria-label={card.step ? `Question ${card.step.index} of ${card.step.total}` : 'Question'}>
       {card.step && (
@@ -121,36 +125,18 @@ export const QuestionCardView: React.FC<{ card: QuestionCard }> = ({ card }) => 
       ) : (
         <>
           {card.choices.length > 0 && <ActionRow actions={card.choices} />}
-          {card.input && submit && (
-            <QuestionInput accepts={card.input.accepts} busy={busy} error={message} onSubmit={(v) => void waysai.run(submit, v)} />
+          {answer && (
+            <>
+              <button type="button" className={ui.btn('PRIMARY')} disabled={busy} aria-busy={busy || undefined} onClick={() => waysai.tap(answer)}>
+                {busy && <span className={ui.spinner} aria-hidden="true" />}
+                <span>{card.choices.length > 0 ? 'Type an answer' : 'Answer'}</span>
+              </button>
+              {submit && <ProblemNote actions={[submit]} />}
+            </>
           )}
         </>
       )}
     </section>
-  )
-}
-
-const QuestionInput: React.FC<{ accepts: NonNullable<QuestionCard['input']>['accepts']; busy: boolean; error: string | null; onSubmit: (v: Parameters<React.ComponentProps<typeof TextEditor>['onSubmit']>[0]) => void }> = ({ accepts, busy, error, onSubmit }) => {
-  switch (accepts.type) {
-    case 'NUMBER':
-      return <NumberPad input={accepts} title="Your answer" submitLabel="Send" busy={busy} error={error} onSubmit={onSubmit} onCancel={() => undefined} />
-    case 'TEXT':
-      return <TextEditor input={accepts} label="Your answer" submitLabel="Send" busy={busy} error={error} onSubmit={onSubmit} />
-    case 'CHOICE':
-      return <ChoiceEditor input={accepts} label="Your answer" submitLabel="Send" busy={busy} error={error} onSubmit={onSubmit} />
-    case 'FILE':
-      return <QuestionFile accepts={accepts} busy={busy} error={error} onSubmit={onSubmit} />
-  }
-}
-
-const QuestionFile: React.FC<{ accepts: Extract<NonNullable<QuestionCard['input']>['accepts'], { type: 'FILE' }>; busy: boolean; error: string | null; onSubmit: (v: { type: 'FILE'; uploadId: string }) => void }> = ({ accepts, busy, error, onSubmit }) => {
-  const [uploadId, setUploadId] = useState<string | null>(null)
-  return (
-    <div className={styles.col}>
-      <FileDrop accept={accepts.accept} maxBytes={accepts.maxBytes} label="Choose a file" onUploaded={setUploadId} />
-      {error && <p className={ui.problem} role="alert">{error}</p>}
-      <SubmitRow label="Send" disabled={!uploadId} busy={busy} onSubmit={() => uploadId && onSubmit({ type: 'FILE', uploadId })} />
-    </div>
   )
 }
 

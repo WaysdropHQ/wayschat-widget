@@ -109,14 +109,14 @@ export const WaysAiProvider: React.FC<{
           // The server sends the new card with ACTION_CHANGED: show it now.
           store.getState().applyCards(problem.cards)
           if (problem.strip) store.getState().setStrip(problem.strip)
-          store.getState().setProblem(action.id, { problem })
+          store.getState().setProblem(action.id, problem)
           store.getState().announce(problem.message ?? 'That did not go through.')
         } else if (failure?.kind === 'OFFLINE' || failure?.kind === 'TIMEOUT') {
           // Keep the key: the request may have reached the server.
-          store.getState().setProblem(action.id, { problem: { code: failure.kind } })
+          store.getState().setProblem(action.id, { code: failure.kind })
         } else {
           if (failure?.kind === 'HTTP' && failure.status < 500) keys.current.delete(signature)
-          store.getState().setProblem(action.id, { problem: { code: 'FAILED' } })
+          store.getState().setProblem(action.id, { code: 'FAILED' })
         }
         return false
       } finally {

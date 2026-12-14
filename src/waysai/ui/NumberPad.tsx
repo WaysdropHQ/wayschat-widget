@@ -22,7 +22,7 @@ const ROW_NONE = ''
 
 const symbolOf = (currency: string): string => {
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? currency
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? currency
   } catch {
     return currency
   }
@@ -196,7 +196,10 @@ const styles = {
   `,
   unitBtn: (on: boolean) => css`
     min-width: 52px;
-    min-height: 40px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: none;
     border-radius: 8px;
     font: inherit;
@@ -234,6 +237,7 @@ const styles = {
   `,
   value: css`
     width: 100%;
+    min-height: 44px;
     min-width: 72px;
     max-width: 180px;
     border: none;
