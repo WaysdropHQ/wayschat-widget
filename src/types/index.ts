@@ -1,3 +1,5 @@
+import type { Card } from '../waysai/types'
+
 // ─── Connection ───────────────────────────────────────────────────────────────
 
 export type UserRole = 'VISITOR' | 'USER' | 'ADMIN'
@@ -28,6 +30,11 @@ export type ChatMessage = {
    * servers that predate attachments.
    */
   attachments?: ChatAttachment[] | null
+  /**
+   * Validated WaysAI cards (items, changes, stats, question, buttons, upload,
+   * form, link). Built by `parseCards`; unknown card types were dropped.
+   */
+  cards?: Card[] | null
 }
 
 /**
@@ -149,6 +156,12 @@ export type ChatConfig = {
   primaryColor?: string
   /** Custom logo URL. If omitted, the default Waysdrop logo is used. */
   logo?: string
+  /**
+   * The website's account session is an httpOnly cookie, not a token. When
+   * true, WaysAI calls to `apiUrl` (and only to it) send the cookie
+   * (`credentials: 'include'`) with `X-Waysdrop-Client: web`.
+   */
+  webSession?: boolean
   /** Replace the hero title on the home screen. Defaults to "Hi there! 👋" */
   title?: string
   /** Replace the hero subtitle on the home screen. */

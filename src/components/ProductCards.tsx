@@ -204,7 +204,7 @@ const styles = {
     padding: 3px 7px;
     border-bottom-right-radius: 10px;
     background: var(--wds-primary);
-    color: #fff;
+    color: var(--wds-on-primary);
     font-size: 11px;
     font-weight: 800;
     line-height: 1.3;

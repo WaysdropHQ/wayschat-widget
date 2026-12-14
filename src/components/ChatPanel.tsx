@@ -1,15 +1,38 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { css } from '@emotion/css'
 
 interface Props {
   isOpen: boolean
   isExpanded: boolean
+  onClose: () => void
   children: React.ReactNode
 }
 
-export const ChatPanel: React.FC<Props> = ({ isOpen, isExpanded, children }) => {
+export const ChatPanel: React.FC<Props> = ({ isOpen, isExpanded, onClose, children }) => {
+  const panel = useRef<HTMLDivElement>(null)
+
+  // Move focus into the chat when it opens, so a keyboard or screen-reader user starts there.
+  useEffect(() => {
+    if (isOpen) panel.current?.focus({ preventScroll: true })
+  }, [isOpen])
+
   return (
-    <div data-wds-root className={styles.panel(isOpen, isExpanded)}>
+    <div
+      ref={panel}
+      data-wds-root
+      role="dialog"
+      aria-label="Chat"
+      aria-modal="false"
+      aria-hidden={!isOpen}
+      tabIndex={-1}
+      className={styles.panel(isOpen, isExpanded)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+    >
       <div className={styles.inner}>{children}</div>
     </div>
   )
@@ -18,10 +41,15 @@ export const ChatPanel: React.FC<Props> = ({ isOpen, isExpanded, children }) => 
 const styles = {
   panel: (isOpen: boolean, isExpanded: boolean) => css`
     position: fixed;
-    
+    outline: none;
+    background: var(--wds-bg);
+    color: var(--wds-fg);
+    font-family: inherit;
     z-index: 999998;
-    transition: opacity 0.2s, transform 0.25s cubic-bezier(0.34, 1.2, 0.64, 1);
+    transition: opacity 0.2s, transform 0.25s cubic-bezier(0.34, 1.2, 0.64, 1), visibility 0s linear ${isOpen ? '0s' : '0.25s'};
     opacity: ${isOpen ? 1 : 0};
+    /* Hidden, not just transparent: a closed chat must not be reachable with Tab. */
+    visibility: ${isOpen ? 'visible' : 'hidden'};
     pointer-events: ${isOpen ? 'auto' : 'none'};
 
     ${isExpanded
@@ -48,6 +76,10 @@ const styles = {
     `}
 
     overflow: hidden;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
 
     @media (max-width: 480px) {
       top: 0 !important;

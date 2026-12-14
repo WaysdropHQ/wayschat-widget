@@ -10,6 +10,7 @@ interface Props {
   onContinueChat: () => void
   hasHistory: boolean
   onExpand: () => void
+  onClose: () => void
   isExpanded: boolean
   /** Custom logo URL. Pass null to hide the logo entirely. */
   logo?: string | null
@@ -22,6 +23,7 @@ export const HomeScreen: React.FC<Props> = ({
   onContinueChat,
   hasHistory,
   onExpand,
+  onClose,
   isExpanded,
   logo = DEFAULT_LOGO,
   title = DEFAULT_TITLE,
@@ -39,7 +41,7 @@ export const HomeScreen: React.FC<Props> = ({
             />
           </div>
         )}
-        <button className={styles.expandBtn} onClick={onExpand}>
+        <button type="button" className={styles.expandBtn} onClick={onExpand} aria-label={isExpanded ? 'Make the chat smaller' : 'Make the chat larger'}>
           {isExpanded ? (
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
@@ -51,6 +53,11 @@ export const HomeScreen: React.FC<Props> = ({
               <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
             </svg>
           )}
+        </button>
+        <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
         </button>
       </div>
 
@@ -111,7 +118,7 @@ const styles = {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 18px 18px 0;
+    padding: 12px 12px 0 18px;
     flex-shrink: 0;
   `,
   logoMark: css`
@@ -124,8 +131,9 @@ const styles = {
     border: none;
     cursor: pointer;
     color: var(--wds-muted);
-    padding: 8px;
-    border-radius: 8px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -135,9 +143,28 @@ const styles = {
       color: var(--wds-fg);
       background: var(--wds-muted-bg);
     }
+    &:focus-visible { outline: 2px solid var(--wds-primary); outline-offset: 0; }
     @media (max-width: 480px) {
       display: none;
     }
+  `,
+  closeBtn: css`
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--wds-muted);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s, background 0.15s;
+    &:hover {
+      color: var(--wds-fg);
+      background: var(--wds-muted-bg);
+    }
+    &:focus-visible { outline: 2px solid var(--wds-primary); outline-offset: 0; }
   `,
   hero: css`
     padding: 20px 20px 16px;
@@ -249,7 +276,7 @@ const styles = {
     width: 100%;
     padding: 13px 16px;
     background: var(--wds-primary);
-    color: #fff;
+    color: var(--wds-on-primary);
     border: none;
     border-radius: 14px;
     font-size: 0.9375rem;

@@ -15,7 +15,7 @@ const currencyFormatter = (currency: string): Intl.NumberFormat | null => {
   if (cached !== undefined) return cached
   let formatter: Intl.NumberFormat | null
   try {
-    formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency })
+    formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
   } catch {
     // Unknown ISO code in this runtime: RangeError. Cache the miss too.
     formatter = null
@@ -44,10 +44,22 @@ export const formatMoney = (money: Money): string => {
   const scale = money.scale ?? intlDigits
   const decimal = minorToDecimalString(money.amountMinor, scale)
   if (!formatter) return `${money.currency} ${decimal}`
+  // A whole amount reads as ₦3,150, not ₦3,150.00 (the prototype's way); anything else keeps its decimals.
+  const whole = /^\d+(\.0+)?$/.test(decimal)
+  if (whole) {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: money.currency,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(Number(decimal))
+  }
   if (scale === intlDigits) return formatter.format(Number(decimal))
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: money.currency,
+    currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: scale,
     maximumFractionDigits: scale,
   }).format(Number(decimal))

@@ -1,3 +1,4 @@
+import { parseCards } from '../waysai/parse'
 import type {
   ChatAttachment,
   ChatMessage,
@@ -150,5 +151,7 @@ export const parseAttachments = (raw: unknown): ChatAttachment[] | null => {
 /** Wire message to store message: everything passes through except `attachments`, which is validated. */
 export const toChatMessage = (wire: ChatMessageWire): ChatMessage => {
   const { attachments, ...rest } = wire
-  return { ...rest, attachments: parseAttachments(attachments) }
+  // Only WaysAI's own (BOT) messages carry cards; anyone else's attachments are ignored.
+  const cards = wire.senderRole === 'BOT' ? parseCards(attachments) : []
+  return { ...rest, attachments: parseAttachments(attachments), cards: cards.length > 0 ? cards : null }
 }

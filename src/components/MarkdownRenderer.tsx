@@ -54,8 +54,8 @@ const markdownStyle = css`
   }
 
   thead tr {
-    background: rgba(255, 255, 255, 0.12);
-    border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+    background: color-mix(in oklch, var(--wds-fg) 12%, transparent);
+    border-bottom: 2px solid color-mix(in oklch, var(--wds-fg) 20%, transparent);
   }
 
   th {
@@ -70,7 +70,7 @@ const markdownStyle = css`
   td {
     padding: 6px 12px;
     text-align: left;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid color-mix(in oklch, var(--wds-fg) 10%, transparent);
     word-break: break-word;
   }
 
@@ -79,7 +79,7 @@ const markdownStyle = css`
   }
 
   tbody tr:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in oklch, var(--wds-fg) 6%, transparent);
   }
 
   /* align helpers injected by remark-gfm */
@@ -90,19 +90,19 @@ const markdownStyle = css`
   /* ── Inline code / pre ───────────────────────────── */
   hr {
     border: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.25);
+    border-top: 1px solid color-mix(in oklch, var(--wds-fg) 25%, transparent);
     margin: 0.75rem 0;
   }
 
   code {
     font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
     font-size: 0.8rem;
-    background: rgba(255, 255, 255, 0.15);
+    background: color-mix(in oklch, var(--wds-fg) 15%, transparent);
     border-radius: 4px;
     padding: 0.1rem 0.35rem;
   }
   pre {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in oklch, var(--wds-fg) 10%, transparent);
     border-radius: 8px;
     padding: 0.75rem 1rem;
     overflow-x: auto;
@@ -114,13 +114,13 @@ const markdownStyle = css`
     font-size: 0.78rem;
   }
   blockquote {
-    border-left: 3px solid rgba(255, 255, 255, 0.25);
+    border-left: 3px solid color-mix(in oklch, var(--wds-fg) 25%, transparent);
     margin: 0.5rem 0;
     padding-left: 0.75rem;
     opacity: 0.8;
   }
   a {
-    color: rgba(255, 255, 255, 0.85);
+    color: color-mix(in oklch, var(--wds-fg) 85%, transparent);
     text-decoration: underline;
   }
   h1, h2, h3 {
