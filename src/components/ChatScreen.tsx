@@ -108,6 +108,7 @@ export const ChatScreen: React.FC<Props> = ({
   const announcement = useWaysAiStore((s) => s.announcement);
   const streamingCount = useWaysAiStore((s) => Object.keys(s.streaming).length);
   const jumpTo = useWaysAiStore((s) => s.jumpTo);
+  const shownChatId = useWaysAiStore((s) => s.shownChatId);
   const running = useWaysAiStore((s) => s.turns.running);
   const ended = useWaysAiStore((s) => s.turns.ended);
   const streaming = useWaysAiStore((s) => s.streaming);
@@ -317,7 +318,7 @@ export const ChatScreen: React.FC<Props> = ({
       {historyOpen ? (
         <div className={styles.messagesWrap}>
           <Suspense fallback={<div className={styles.emptyState}>Loading...</div>}>
-            <History currentId={home?.chat?.id ?? null} onDone={closeHistory} />
+            <History currentId={shownChatId ?? home?.chat?.id ?? null} onDone={closeHistory} />
           </Suspense>
         </div>
       ) : (
