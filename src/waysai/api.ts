@@ -19,10 +19,11 @@ import {
   parseChatSummaryOrNull,
   parseHome,
   parseProblem,
+  parseAction,
   parseStrip,
   unwrap,
 } from './parse'
-import type { ActionProblem, ActionValue, CardUpdate, ChatList, ChatSummary, Strip, WaysAiHome } from './types'
+import type { Action, ActionProblem, ActionValue, CardUpdate, ChatList, ChatSummary, Strip, WaysAiHome } from './types'
 
 export type ApiFailure =
   /** No answer: offline, DNS, CORS, or the server closed the connection. */
@@ -47,6 +48,9 @@ export type ActionResult = {
   readonly cards: CardUpdate[]
   readonly strip: Strip | null
 }
+
+/** A renewed button: nothing was done. `action` is null when it can't be done any more. */
+export type RenewResult = ActionResult & { readonly action: Action | null }
 
 export type ChatPage = {
   readonly chat: ChatSummary | null
@@ -174,6 +178,11 @@ export const createWaysAiApi = (config: ApiConfig, { getProfileId, isGuest, getV
     }
   }
 
+  const result = (raw: unknown): ActionResult =>
+    isRec(raw)
+      ? { messages: messages(raw.messages), cards: parseCardUpdates(raw.cards), strip: raw.strip == null ? null : parseStrip(raw.strip) }
+      : { messages: [], cards: [], strip: null }
+
   return {
     home: async (): Promise<WaysAiHome> => shape(parseHome(await request('GET', `${BASE}/home${withProfile({})}`))),
 
@@ -200,12 +209,19 @@ export const createWaysAiApi = (config: ApiConfig, { getProfileId, isGuest, getV
         key,
         body: value ? { value } : {},
       })
-      if (!isRec(raw)) return { messages: [], cards: [], strip: null }
-      return {
-        messages: messages(raw.messages),
-        cards: parseCardUpdates(raw.cards),
-        strip: raw.strip == null ? null : parseStrip(raw.strip),
-      }
+      return result(raw)
+    },
+
+    renew: async (actionId: string): Promise<RenewResult> => {
+      const raw = await request('POST', `${BASE}/actions/${encodeURIComponent(actionId)}/renew`, { body: {} })
+      if (!isRec(raw)) throw new WaysAiApiError({ kind: 'BAD_SHAPE' })
+      return { ...result(raw), action: raw.action == null ? null : parseAction(raw.action) }
+    },
+
+    /** False: the answer had already ended. */
+    stop: async (chatId: string, messageId: string): Promise<boolean> => {
+      const raw = await request('POST', `${BASE}/chats/${encodeURIComponent(chatId)}/stop`, { body: { messageId } })
+      return isRec(raw) && raw.stopping === true
     },
 
     /** Guests get a ticket first (the one support chat uses); a signed-in person does not need one. */

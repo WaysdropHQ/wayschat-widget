@@ -70,3 +70,16 @@ export const checkRange = (scaled: string | null, min: string, max: string): Ran
   if (compareWhole(scaled, max) > 0) return 'HIGH'
   return 'OK'
 }
+
+/**
+ * A phone's decimal keyboard can offer a comma for the decimal point. The
+ * commas already in the field are our own grouping, so only a comma that was
+ * just typed counts: it is read as a point. Dropping it instead would turn
+ * "2,5" into 25. O(n).
+ */
+export const typedComma = (shown: string, raw: string): string => {
+  if (raw.length !== shown.length + 1) return raw
+  let at = 0
+  while (at < shown.length && shown[at] === raw[at]) at++
+  return raw[at] === ',' && raw.slice(at + 1) === shown.slice(at) ? `${raw.slice(0, at)}.${raw.slice(at + 1)}` : raw
+}

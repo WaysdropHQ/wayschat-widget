@@ -1,10 +1,11 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useRef } from 'react'
 import { createSocket, getSocket, getCurrentSocket, destroySocket } from '../lib/socket'
 import { saveVisitorId, uploadFile } from '../lib/upload'
 import { toChatMessage } from '../lib/attachments'
 import { useChatStore } from '../store/chatStore'
 import { useWaysAiStore } from '../waysai/store'
-import { parseCardUpdates, parseStrip } from '../waysai/parse'
+import { parseCardUpdates, parseStrip, parseTurnNews } from '../waysai/parse'
+import { turnNews, turnWrote } from '../waysai/turn'
 import type {
   ChatConfig,
   ConnectedPayload,
@@ -27,11 +28,20 @@ const isCurrentChat = (chatId: unknown): boolean => {
   return known.length === 0 || known.includes(chatId)
 }
 
+/** An answer being made belongs on screen only when its chat is the one shown: not after another was opened. */
+const isShownChat = (chatId: unknown): boolean => {
+  const shown = useWaysAiStore.getState().shownChatId
+  return shown === null ? isCurrentChat(chatId) : chatId === shown
+}
+
 const MAX_STREAMED_CHARS = 20_000
 
 const RESOLVED_ACTIONS = new Set(['RESOLVED', 'AI_RESOLVED'])
 
-export const useChat = (config: ChatConfig) => {
+/** `onMissed`: something of a chat may have been lost (its id when known), so it should be read again. */
+export const useChat = (config: ChatConfig, onMissed?: (chatId?: string) => void) => {
+  const missed = useRef(onMissed)
+  missed.current = onMissed
   const {
     status,
     role,
@@ -80,6 +90,7 @@ export const useChat = (config: ChatConfig) => {
     socket.on('support-message-sent', (payload: SupportMessageSentPayload) => {
       setChatId(payload.chatId)
       setChatStatus(null)
+      useWaysAiStore.getState().setShownChat(payload.chatId)
       addMessage(toChatMessage(payload.message))
     })
 
@@ -90,16 +101,36 @@ export const useChat = (config: ChatConfig) => {
       const message = toChatMessage(payload.message)
       // The finished reply replaces what was streamed under the same id.
       useWaysAiStore.getState().clearStreaming(message.id)
+      useWaysAiStore.getState().setUnanswered(false)
       addMessage(message)
     })
 
-    // The reply as it is written: `text` is the whole reply so far, so a lost or repeated event does no harm.
+    // What WaysAI is doing about an answer. An older server never sends it.
+    socket.on('waysai-turn', (payload: unknown) => {
+      const news = parseTurnNews(payload)
+      if (!news || !isShownChat(news.chatId)) return
+      const waysai = useWaysAiStore.getState()
+      waysai.setTurns((t) => turnNews(t, news, Date.now()))
+      waysai.setUnanswered(false)
+      if (news.state === 'WORKING') setTypingActor(null)
+      else {
+        waysai.setStopProblem(null)
+        waysai.clearStreaming(news.messageId)
+        // The answer is sent before its end: without it here, it was missed.
+        if (!useChatStore.getState().messages.some((m) => m.id === news.messageId)) missed.current?.(news.chatId)
+      }
+    })
+
+    // The reply as it is written: `text` is all of the round being written, so a lost or repeated event does no harm.
     socket.on('waysai-delta', (payload: unknown) => {
       if (typeof payload !== 'object' || payload === null) return
       const { chatId, messageId, text } = payload as Record<string, unknown>
-      if (typeof messageId !== 'string' || typeof text !== 'string' || !isCurrentChat(chatId)) return
+      if (typeof messageId !== 'string' || typeof text !== 'string' || !isShownChat(chatId)) return
       setTypingActor(null)
-      useWaysAiStore.getState().setStreaming(messageId, text.slice(0, MAX_STREAMED_CHARS))
+      const waysai = useWaysAiStore.getState()
+      waysai.setStreaming(messageId, text.slice(0, MAX_STREAMED_CHARS))
+      waysai.setTurns((t) => turnWrote(t, messageId, Date.now()))
+      waysai.setUnanswered(false)
     })
 
     // Another device or a background change: cards are replaced by cardId when the rev is higher.
@@ -150,6 +181,7 @@ export const useChat = (config: ChatConfig) => {
     socket.io.on('reconnect', () => {
       setStatus('connected')
       setError(null)
+      missed.current?.()
     })
 
     socket.io.on('reconnect_error', () => {

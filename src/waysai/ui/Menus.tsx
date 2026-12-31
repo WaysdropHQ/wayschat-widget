@@ -125,7 +125,8 @@ export const Suggestions: React.FC<{ actions: readonly Action[] }> = ({ actions 
 
 // ─── Profile switcher ───────────────────────────────────────────────────────
 
-export const ProfileSwitcher: React.FC = () => {
+/** Who WaysAI is acting as, in the header: the title over the name, one button. */
+export const ProfileSwitcher: React.FC<{ title: React.ReactNode }> = ({ title }) => {
   const waysai = useWaysAi()
   const profiles = useWaysAiStore((s) => s.home?.profiles ?? [])
   const m = useMenu()
@@ -147,9 +148,11 @@ export const ProfileSwitcher: React.FC = () => {
         disabled={working}
         onClick={() => m.setOpen((o) => !o)}
       >
-        <span className={styles.avatar} aria-hidden="true">{current.name.slice(0, 1).toUpperCase()}</span>
-        <span className={styles.profileName}>{current.name}</span>
-        <Icon name="chevron" size={14} />
+        <span className={styles.profileTitle} aria-hidden="true">{title}</span>
+        <span className={styles.profileRow}>
+          <span className={styles.profileName}>{current.name}</span>
+          <Icon name="chevron" size={14} />
+        </span>
       </button>
       {m.open && (
         <div id={id} ref={m.menu} className={`${styles.menu} ${styles.down}`} role="menu" aria-label="Acting as" onKeyDown={m.onKeyDown}>
@@ -196,7 +199,7 @@ const styles = {
     padding: 6px; border-radius: 14px; background: var(--wds-surface); border: 1px solid var(--wds-border);
     box-shadow: 0 12px 32px color-mix(in oklch, var(--wds-fg) 16%, transparent);
   `,
-  down: css`bottom: auto; top: calc(100% + 6px); left: auto; right: 0;`,
+  down: css`bottom: auto; top: calc(100% + 6px);`,
   item: css`
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: none; border-radius: 10px;
     background: none; color: var(--wds-fg); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
@@ -216,11 +219,14 @@ const styles = {
     ${focusRing}
   `,
   profile: css`
-    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 160px; padding: 0 10px 0 6px; border-radius: 22px;
-    border: 1px solid var(--wds-border); background: var(--wds-surface); color: var(--wds-fg); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-radius: 10px;
+    border: none; background: none; color: var(--wds-fg); font: inherit; cursor: pointer;
+    &:hover:not(:disabled) { background: var(--wds-muted-bg); }
     &:disabled { opacity: 0.6; }
     ${focusRing}
   `,
+  profileTitle: css`display: flex; align-items: center; gap: 6px; font-size: 0.9375rem; font-weight: 700; line-height: 1.25;`,
+  profileRow: css`display: flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; font-weight: 500; line-height: 1.25; color: var(--wds-muted);`,
   profileName: css`overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;`,
   avatar: css`display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; font-size: 12px; font-weight: 700; color: var(--wds-on-primary); background: var(--wds-primary);`,
 }

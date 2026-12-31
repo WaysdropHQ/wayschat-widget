@@ -234,6 +234,19 @@ export type ActionValue =
 
 export type CardUpdate = { readonly messageId: string; readonly card: Card }
 
+export type TurnState = 'WORKING' | 'DONE' | 'STOPPED' | 'FAILED'
+
+/** The `waysai-turn` socket event: what WaysAI is doing about one answer. */
+export type TurnNews = {
+  readonly chatId: string
+  /** The id the answer will have. */
+  readonly messageId: string
+  readonly state: TurnState
+  readonly text: string | null
+  readonly canStop: boolean
+  readonly canRetry: boolean
+}
+
 export type ActionProblemCode =
   | 'ACTION_EXPIRED'
   | 'ACTION_NOT_FOUND'

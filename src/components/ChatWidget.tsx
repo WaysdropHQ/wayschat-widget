@@ -5,6 +5,7 @@ import { ChatConfig } from "../types";
 import { loadVisitorId, createNewVisitorId } from "../lib/upload";
 import { useChat } from "../hooks/useChat";
 import { useChatStore } from "../store/chatStore";
+import { SILENCE_MS } from "../waysai/turn";
 import { FloatingButton } from "./FloatingButton";
 import { ChatPanel } from "./ChatPanel";
 import type { View } from "./ChatShell";
@@ -137,7 +138,16 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({ config }) => {
     sendFile,
     sendTyping,
     typingActor,
-  } = useChat(resolvedConfig);
+  } = useChat(resolvedConfig, (chatId) => void waysai.catchUp(chatId));
+
+  // An answer being made that has gone quiet: read the chat again, so dots never stay for ever.
+  const heardAt = useWaysAiStore((s) => s.turns.running?.heardAt ?? null);
+  useEffect(() => {
+    if (heardAt === null) return undefined;
+    const t = setTimeout(() => void waysai.catchUp(), Math.max(0, heardAt + SILENCE_MS - Date.now()));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heardAt]);
 
   const isClosed = chatStatus === "RESOLVED" || chatStatus === "CLOSED";
 

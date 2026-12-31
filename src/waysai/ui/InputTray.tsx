@@ -84,6 +84,7 @@ const InputTray: React.FC = () => {
   const titleId = useId()
   const action = tray?.action ?? null
   const { busy, problem } = useProblem(action ? [action] : [])
+  const fresh = useWaysAiStore((s) => !!action && s.freshId === action.id)
   if (!tray || !action) return null
   const d = action.do
   if (d.type !== 'INPUT' && d.type !== 'CONFIRM') return null
@@ -107,10 +108,13 @@ const InputTray: React.FC = () => {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
+      <p className={fresh ? styles.fresh : ui.srOnly} role="status">
+        {fresh ? 'Up to date. Tap again to confirm.' : null}
+      </p>
       {d.type === 'CONFIRM' ? (
-        <Confirm key={action.id} action={action} value={tray.value} />
+        <Confirm key={tray.key} action={action} value={tray.value} />
       ) : (
-        <Editor key={action.id} input={d.input} label={title} submitLabel="Send" busy={busy} problem={problem} onSubmit={(v) => void waysai.run(action, v)} onCancel={() => waysai.closeTray()} />
+        <Editor key={tray.key} input={d.input} label={title} submitLabel="Send" busy={busy} problem={problem} onSubmit={(v) => void waysai.run(action, v)} onCancel={() => waysai.closeTray()} />
       )}
     </div>
   )
@@ -137,6 +141,7 @@ const styles = {
     margin: -6px -8px 4px 0;
   `,
   col: css`display: flex; flex-direction: column; gap: 10px;`,
+  fresh: css`margin: 0 0 8px; font-size: 12px; color: var(--wds-muted); line-height: 1.4;`,
   body: css`margin: 0; font-size: 14px; line-height: 1.45; color: var(--wds-fg);`,
   row: css`display: flex; gap: 8px;`,
   grow: css`flex: 1;`,

@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { css, keyframes } from "@emotion/css";
 import { PlusMenu } from "../waysai/ui/Menus";
+import { useReached } from "../waysai/ui/useReached";
 
 const spin = keyframes`
   to { transform: rotate(360deg); }
@@ -23,7 +24,15 @@ interface Props {
   /** WaysAI is on: the + menu (attach and the server's actions) replaces the paperclip. */
   withMenu?: boolean;
   placeholder?: string;
+  /** WaysAI is making an answer that can be stopped. */
+  working?: { since: number; stopping: boolean } | null;
+  onStop?: () => void;
+  /** Why the last Stop did not go through. */
+  problem?: string | null;
 }
+
+/** Stop takes Send's place once an answer has taken this long (contract 3.2). */
+const STOP_AFTER_MS = 2000;
 
 const DEFAULT_ACCEPT =
   "image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt";
@@ -46,6 +55,9 @@ export const ChatInput: React.FC<Props> = ({
   acceptedFileTypes = DEFAULT_ACCEPT,
   withMenu,
   placeholder = "Type a message...",
+  working,
+  onStop,
+  problem,
 }) => {
   const [value, setValue] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -182,6 +194,9 @@ export const ChatInput: React.FC<Props> = ({
   };
 
   const canSend = (value.trim() || pendingFile) && !isLocked;
+  // Only while the box is empty: a typed message still sends, and waits its turn.
+  const slow = useReached(working ? working.since + STOP_AFTER_MS : null);
+  const canStop = slow && !value.trim() && !pendingFile;
 
   if (isClosed) {
     return (
@@ -259,6 +274,12 @@ export const ChatInput: React.FC<Props> = ({
         </div>
       )}
 
+      {problem && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
+
       <div className={styles.inputRow}>
         {withMenu ? (
           <PlusMenu onAttach={() => fileInputRef.current?.click()} disabled={isLocked} />
@@ -309,13 +330,24 @@ export const ChatInput: React.FC<Props> = ({
 
         <button
           className={styles.sendBtn}
-          onClick={handleSend}
-          disabled={!canSend}
+          onClick={(e) => {
+            if (!canStop) return handleSend();
+            if (working?.stopping) return;
+            onStop?.();
+            // The button goes when the answer ends: keep the keyboard in the chat.
+            if (e.detail === 0 || !isTouch) textareaRef.current?.focus();
+          }}
+          disabled={!canStop && !canSend}
           type="button"
-          aria-label="Send message"
+          aria-label={canStop ? "Stop WaysAI" : "Send message"}
+          aria-disabled={(canStop && working?.stopping) || undefined}
           aria-busy={uploading || undefined}
         >
-          {uploading ? (
+          {canStop ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3" />
+            </svg>
+          ) : uploading ? (
             <span className={styles.spinner} />
           ) : (
             <svg
@@ -512,6 +544,12 @@ const styles = {
     border-radius: 50%;
     animation: ${spin} 0.7s linear infinite;
     display: block;
+  `,
+  problem: css`
+    margin: 0;
+    padding: 0 4px;
+    font-size: 12.5px;
+    color: var(--wds-bad);
   `,
   hint: css`
     font-size: 10px;

@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { css } from '@emotion/css'
 import { formatMoney } from '../../lib/money'
 import { fromPairs } from '../util'
-import { checkRange, groupThousands, pressKey, scaledToTyped, typedToScaled } from '../numbers'
+import { checkRange, groupThousands, pressKey, scaledToTyped, typedComma, typedToScaled } from '../numbers'
 import type { ActionValue, NumberInput } from '../types'
 import { Icon } from './icons'
 import { focusRing, noMotion, ui } from './styles'
+import { usePhone } from './usePhone'
 
 type Props = {
   input: NumberInput
@@ -41,6 +42,7 @@ export const NumberPad: React.FC<Props> = ({ input, title, submitLabel, busy, er
   const [active, setActive] = useState(rows[0]?.key ?? ROW_NONE)
   const [grams, setGrams] = useState(false)
   const [announce, setAnnounce] = useState('')
+  const phone = usePhone()
   const refs = useRef<Record<string, HTMLInputElement | null>>({})
 
   const canSwitchUnit = input.unit === 'WEIGHT' && input.scale === 3
@@ -67,7 +69,7 @@ export const NumberPad: React.FC<Props> = ({ input, title, submitLabel, busy, er
   }
 
   const onChange = (key: string, raw: string) => {
-    const cleaned = raw.replace(/,/g, '').replace(/[^\d.]/g, '')
+    const cleaned = typedComma(groupThousands(typed[key] ?? ''), raw).replace(/,/g, '').replace(/[^\d.]/g, '')
     let text = ''
     for (const ch of cleaned) text = pressKey(text, ch, decimals, maxInt)
     setRowText(key, text)
@@ -131,7 +133,8 @@ export const NumberPad: React.FC<Props> = ({ input, title, submitLabel, busy, er
             <input
               ref={(el) => { refs.current[r.key] = el }}
               className={styles.value}
-              inputMode={typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'none' : 'decimal'}
+              inputMode={phone ? (decimals === 0 ? 'numeric' : 'decimal') : window.matchMedia?.('(pointer: coarse)').matches ? 'none' : 'decimal'}
+              enterKeyHint="send"
               autoComplete="off"
               spellCheck={false}
               aria-label={input.rows.length > 0 ? r.label : title}
@@ -139,6 +142,8 @@ export const NumberPad: React.FC<Props> = ({ input, title, submitLabel, busy, er
               aria-describedby={rangeMessage ? 'wds-pad-hint' : undefined}
               placeholder="0"
               value={groupThousands(typed[r.key] ?? '')}
+              // Only as wide as what is in it, so the unit or the currency sign sits next to the number.
+              style={{ width: `${Math.max(1, groupThousands(typed[r.key] ?? '').length) + 0.5}ch` }}
               onFocus={() => setActive(r.key)}
               onChange={(e) => onChange(r.key, e.target.value)}
               onKeyDown={(e) => {
@@ -155,17 +160,20 @@ export const NumberPad: React.FC<Props> = ({ input, title, submitLabel, busy, er
       <p id="wds-pad-hint" className={rangeMessage || error ? ui.problem : ui.srOnly} role={rangeMessage || error ? 'alert' : undefined}>
         {error ?? rangeMessage}
       </p>
-      <div className={styles.keys}>
-        {KEYS.map((k) =>
-          k === '.' && decimals === 0 ? (
-            <span key={k} />
-          ) : (
-            <button key={k} type="button" className={styles.key} aria-label={k === 'back' ? 'Delete' : k === '.' ? 'Decimal point' : k} onClick={() => press(k)}>
-              {k === 'back' ? <Icon name="backspace" size={20} /> : k}
-            </button>
-          ),
-        )}
-      </div>
+      {/* A phone types numbers with its own keyboard: drawn keys would take half the screen. */}
+      {!phone && (
+        <div className={styles.keys}>
+          {KEYS.map((k) =>
+            k === '.' && decimals === 0 ? (
+              <span key={k} />
+            ) : (
+              <button key={k} type="button" className={styles.key} aria-label={k === 'back' ? 'Delete' : k === '.' ? 'Decimal point' : k} onClick={() => press(k)}>
+                {k === 'back' ? <Icon name="backspace" size={20} /> : k}
+              </button>
+            ),
+          )}
+        </div>
+      )}
       <div className={styles.actions}>
         <button type="button" className={`${ui.btn('PRIMARY')} ${styles.send}`} disabled={!ready || busy} aria-busy={busy || undefined} onClick={submit}>
           {busy ? <span className={ui.spinner} aria-hidden="true" /> : <Icon name="send" size={16} />}
@@ -236,10 +244,9 @@ const styles = {
     min-width: 0;
   `,
   value: css`
-    width: 100%;
     min-height: 44px;
-    min-width: 72px;
     max-width: 180px;
+    padding: 0;
     border: none;
     outline: none;
     background: transparent;

@@ -59,6 +59,9 @@ When the server has WaysAI for the person, the chat becomes WaysAI. It works for
 
 - **Cards.** The server sends cards (`ITEMS` as carousel, list, grid or picker, `CHANGES`, `STATS`, `QUESTION`, `BUTTONS`, `UPLOAD`, `FORM`, `LINK`) in a message's `attachments`. They go through a strict parser (`src/waysai/parse.ts`): what it does not understand is dropped, it never throws, and server text is only ever rendered as text. A card with a higher `rev` replaces the older one by `cardId`.
 - **Actions.** One tap sends one request with one `Idempotency-Key`; a retry of the same tap sends the same key. Problems (expired, changed, no permission, offline) show where the tap was made. `OPEN` links open in the same tab for our own site and only `https` links otherwise.
+- **While it works.** The chat says what WaysAI is doing (socket event `waysai-turn`), and Send becomes Stop after two seconds. An answer that goes quiet is read again, then offers "Try again".
+- **Buttons that ran out** ask for a fresh one (`POST /v2/waysai/actions/:id/renew`). The first tap never does the action.
+- **Phones** (under 640 px) type numbers with their own keyboard, and no answer tray opens by itself.
 - **Guests** prove who they are with `X-Visitor-Id` on every `/v2/waysai/*` call. Signed-in people use the `token`, or the cookie with `webSession: true`.
 - The panel, the answer tray and the history are loaded when the chat first opens, so the closed widget stays small.
 
@@ -67,11 +70,11 @@ When the server has WaysAI for the person, the chat becomes WaysAI. It works for
 `dev/` holds a mock server with a fixture for every card and problem, and a harness page:
 
 ```bash
-node dev/mock-server.mjs   # port 4010 (needs socket.io from a sibling checkout, see the file)
 node dev/build.mjs         # bundles dev/harness.tsx into dev/.out
+node dev/mock-server.mjs   # port 4010 (needs socket.io from a sibling checkout, see the file)
 ```
 
-Open `dev/.out/index.html` through a static server; `?theme=dark` and `?as=guest` switch the mode.
+Open http://localhost:4010; `?theme=dark` and `?as=guest` switch the mode. Messages with "slow", "rounds", "failed", "lost" or "question" show those cases, and `/__set?renew=gone` or `none` change how buttons are renewed.
 
 ### Tests
 

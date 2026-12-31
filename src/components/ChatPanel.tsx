@@ -11,6 +11,31 @@ interface Props {
 export const ChatPanel: React.FC<Props> = ({ isOpen, isExpanded, onClose, children }) => {
   const panel = useRef<HTMLDivElement>(null)
 
+  // Where the chat is the whole screen, a phone's keyboard covers its foot: fit it to what is left.
+  useEffect(() => {
+    const seen = window.visualViewport
+    const el = panel.current
+    if (!isOpen || !seen || !el) return undefined
+    const fit = () => {
+      // A keyboard, not a pinch zoom or a browser bar.
+      const covered = seen.scale <= 1.01 && window.innerHeight - seen.height > 120
+      if (covered) {
+        el.style.setProperty('--wds-seen', `${seen.height}px`)
+        el.style.setProperty('--wds-top', `${seen.offsetTop}px`)
+      } else {
+        el.style.removeProperty('--wds-seen')
+        el.style.removeProperty('--wds-top')
+      }
+    }
+    fit()
+    seen.addEventListener('resize', fit)
+    seen.addEventListener('scroll', fit)
+    return () => {
+      seen.removeEventListener('resize', fit)
+      seen.removeEventListener('scroll', fit)
+    }
+  }, [isOpen])
+
   // Move focus into the chat when it opens, so a keyboard or screen-reader user starts there.
   useEffect(() => {
     if (isOpen) panel.current?.focus({ preventScroll: true })
@@ -82,12 +107,12 @@ const styles = {
     }
 
     @media (max-width: 480px) {
-      top: 0 !important;
+      top: var(--wds-top, 0px) !important;
       left: 0 !important;
       right: 0 !important;
-      bottom: 0 !important;
+      bottom: auto !important;
       width: 100% !important;
-      height: 100% !important;
+      height: var(--wds-seen, 100%) !important;
       border-radius: 0 !important;
       translate: none !important;
     }

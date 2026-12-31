@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAction, parseCard, parseCards, parseHome, parseProblem, parseStrip, safeLink, unwrap } from './parse'
+import { parseAction, parseCard, parseCards, parseHome, parseProblem, parseStrip, parseTurnNews, safeLink, unwrap } from './parse'
 import { toChatMessage } from '../lib/attachments'
 import type { ChatMessageWire } from '../types'
 
@@ -164,4 +164,13 @@ test('only WaysAI (BOT) messages carry cards', () => {
   assert.equal(toChatMessage(wire('BOT')).cards?.length, 1)
   assert.equal(toChatMessage(wire('MEMBER')).cards, null)
   assert.equal(toChatMessage(wire('VISITOR')).cards, null)
+})
+
+test('turn news needs a chat, a message and a known state', () => {
+  const news = { chatId: 'c1', messageId: 'm1', state: 'WORKING', text: 'Checking your sales', canStop: true, canRetry: false }
+  assert.deepEqual(parseTurnNews(news), news)
+  assert.equal(parseTurnNews({ ...news, state: 'PAUSED' }), null)
+  assert.equal(parseTurnNews({ ...news, messageId: 5 }), null)
+  assert.equal(parseTurnNews(null), null)
+  assert.equal(parseTurnNews({ ...news, text: null, canStop: 'yes' })?.canStop, false)
 })

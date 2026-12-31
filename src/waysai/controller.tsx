@@ -2,8 +2,10 @@ import React, { createContext, useContext, useMemo, useRef } from 'react'
 import { v4 as uuid } from 'uuid'
 import { useChatStore } from '../store/chatStore'
 import { createWaysAiApi, WaysAiApiError, type ActionResult, type ChatPage, type WaysAiApi } from './api'
+import { askAfterRenew, pastDue } from './fresh'
 import { openLink } from './links'
 import { useWaysAiStore } from './store'
+import { turnLost, turnStopping } from './turn'
 import type { Action, ActionValue, ChatSummary } from './types'
 import type { ChatConfig, ChatMessage } from '../types'
 
@@ -13,10 +15,16 @@ import type { ChatConfig, ChatMessage } from '../types'
  */
 export type WaysAiController = {
   api: WaysAiApi
-  /** A button was pressed: runs, opens a screen, or opens the tray to ask first. */
+  /** A button was pressed: runs, opens a screen, or opens the tray to ask first. One that ran out is renewed instead. */
   tap: (action: Action, value?: ActionValue) => void
   /** Sends an action with the person's answer. Resolves true when the server accepted it. */
   run: (action: Action, value: ActionValue | null) => Promise<boolean>
+  /** Past its `expiresAt` and not renewed here: it is renewed before anything is done. */
+  expired: (action: Action) => boolean
+  /** Stops the answer being made. */
+  stop: () => Promise<void>
+  /** Reads the chat again: an answer went quiet or was missed, or the connection came back. */
+  catchUp: (chatId?: string) => Promise<void>
   loadHome: () => Promise<void>
   /** Asks the server again (after the current chat was deleted). */
   refresh: () => Promise<void>
@@ -35,6 +43,17 @@ export const useWaysAi = (): WaysAiController => {
   if (!c) throw new Error('useWaysAi must be used inside <WaysAiProvider>')
   return c
 }
+
+/** How a tap on the server ended. */
+type Ran = 'OK' | 'EXPIRED' | 'FAILED'
+
+/** What renewing a button gave. `OLD`: this server has no renewing, the button goes as it is. */
+type Renewed =
+  | { readonly kind: 'FRESH'; readonly action: Action }
+  | { readonly kind: 'GONE' | 'OLD' | 'FAILED' }
+
+/** The messages that are the person's own words end a thread that is still waiting. */
+const waitingOnUs = (messages: readonly ChatMessage[]): boolean => messages[messages.length - 1]?.direction === 'INBOUND'
 
 const plainText = (m: ChatMessage): string => (m.content ?? '').replace(/[*_`#>]/g, '').trim()
 
@@ -84,13 +103,16 @@ export const WaysAiProvider: React.FC<{
     const showPage = (page: ChatPage, replace: boolean): void => {
       const s = store.getState()
       s.resetThread()
+      store.getState().setShownChat(page.chat?.id ?? null)
       chat.getState().setMessages(replace ? page.messages : mergeMessages(page.messages, chat.getState().messages))
       cursor.current = page.nextCursor
     }
 
-    const run: WaysAiController['run'] = async (action, value) => {
+    const expired = (action: Action): boolean => pastDue(action, Date.now()) && !(action.id in store.getState().renewed)
+
+    const run = async (action: Action, value: ActionValue | null): Promise<Ran> => {
       const s = store.getState()
-      if (s.busy[action.id]) return false
+      if (s.busy[action.id]) return 'FAILED'
       // One key per tap: the same action with the same answer retried is the same tap.
       const signature = `${action.id}|${value ? JSON.stringify(value) : ''}`
       const key = keys.current.get(signature) ?? uuid()
@@ -100,7 +122,7 @@ export const WaysAiProvider: React.FC<{
       try {
         apply(await api.runAction(action.id, value, key))
         keys.current.delete(signature)
-        return true
+        return 'OK'
       } catch (e) {
         const failure = e instanceof WaysAiApiError ? e.failure : null
         if (failure?.kind === 'PROBLEM') {
@@ -109,6 +131,8 @@ export const WaysAiProvider: React.FC<{
           // The server sends the new card with ACTION_CHANGED: show it now.
           store.getState().applyCards(problem.cards)
           if (problem.strip) store.getState().setStrip(problem.strip)
+          // This device's clock was behind: the server says it ran out, so it is renewed like any other.
+          if (problem.code === 'ACTION_EXPIRED' && !(action.id in store.getState().renewed)) return 'EXPIRED'
           store.getState().setProblem(action.id, problem)
           store.getState().announce(problem.message ?? 'That did not go through.')
         } else if (failure?.kind === 'OFFLINE' || failure?.kind === 'TIMEOUT') {
@@ -118,25 +142,117 @@ export const WaysAiProvider: React.FC<{
           if (failure?.kind === 'HTTP' && failure.status < 500) keys.current.delete(signature)
           store.getState().setProblem(action.id, { code: 'FAILED' })
         }
-        return false
+        return 'FAILED'
+      } finally {
+        store.getState().setBusy(action.id, false)
+      }
+    }
+
+    const renew = async (action: Action): Promise<Renewed> => {
+      const s = store.getState()
+      if (s.busy[action.id]) return { kind: 'FAILED' }
+      s.setBusy(action.id, true)
+      s.setProblem(action.id, null)
+      try {
+        const result = await api.renew(action.id)
+        apply(result)
+        const fresh = result.action
+        if (!fresh) return { kind: 'GONE' }
+        // A clock that runs ahead: without this the fresh button would be renewed for ever.
+        if (pastDue(fresh, Date.now())) store.getState().markRenewed(fresh.id)
+        store.getState().setFresh(fresh.id)
+        return { kind: 'FRESH', action: fresh }
+      } catch (e) {
+        const failure = e instanceof WaysAiApiError ? e.failure : null
+        // A 404 with no action problem: the server has no renewing.
+        if (failure?.kind === 'HTTP' && failure.status === 404) {
+          store.getState().markRenewed(action.id)
+          return { kind: 'OLD' }
+        }
+        if (failure?.kind === 'PROBLEM') {
+          store.getState().applyCards(failure.problem.cards)
+          store.getState().setProblem(action.id, failure.problem)
+        } else {
+          store.getState().setProblem(action.id, { code: failure?.kind === 'OFFLINE' || failure?.kind === 'TIMEOUT' ? failure.kind : 'FAILED' })
+        }
+        return { kind: 'FAILED' }
       } finally {
         store.getState().setBusy(action.id, false)
       }
     }
 
     const closeTray = (): void => {
+      const actionId = store.getState().tray?.action.id
       store.getState().openTray(null)
       const el = returnFocus.current
       returnFocus.current = null
       if (el && el.isConnected) el.focus()
+      // The button that opened it was replaced by a fresh one: that one takes the keyboard.
+      else if (actionId) document.querySelector<HTMLElement>(`[data-wds-root] [data-wds-action="${CSS.escape(actionId)}"]`)?.focus()
+    }
+
+    const ask = (action: Action, value: ActionValue | null): void => {
+      const active = document.activeElement
+      returnFocus.current = active instanceof HTMLElement ? active : null
+      store.getState().setProblem(action.id, null)
+      store.getState().openTray({ action, value })
+    }
+
+    /** A button whose time has not run out. */
+    const go = (action: Action, value: ActionValue | null): void => {
+      if (action.do.type !== 'RUN') return ask(action, value)
+      void run(action, value).then((ran) => {
+        // Renewed, never run: the person taps the fresh one.
+        if (ran === 'EXPIRED') void renew(action)
+      })
+    }
+
+    /** The button behind the open sheet ran out: renew it and keep what was typed. */
+    const renewUnderTray = async (action: Action, value: ActionValue | null): Promise<void> => {
+      const renewed = await renew(action)
+      if (store.getState().tray?.action.id !== action.id) return
+      if (renewed.kind === 'GONE') return closeTray()
+      // Without renewing the server's own answer ("This has expired") shows in the sheet.
+      if (renewed.kind === 'OLD') return void run(action, value)
+      if (renewed.kind !== 'FRESH') return
+      const next = askAfterRenew(action, renewed.action)
+      if (next) store.getState().retargetTray(next)
+      else closeTray()
+    }
+
+    const catchUp = async (of?: string): Promise<void> => {
+      const s = store.getState()
+      const running = s.turns.running
+      const shown = s.shownChatId
+      const chatId = shown ?? of ?? running?.chatId
+      if (s.homeStatus !== 'ready' || !chatId) return
+      try {
+        const page = await api.chat(chatId, null)
+        // Another chat was opened while reading: these messages are not its own.
+        if (store.getState().shownChatId !== shown) return
+        chat.getState().setMessages(mergeMessages(page.messages, chat.getState().messages))
+      } catch {
+        // What is on screen stays; "Try again" below is still a way on.
+      }
+      if (!running) return
+      // Newer news while reading: the answer is still coming.
+      if (store.getState().turns.running?.heardAt !== running.heardAt) return
+      store.getState().setTurns(turnLost)
+      store.getState().clearStreaming(running.messageId)
+      store.getState().setUnanswered(waitingOnUs(chat.getState().messages))
     }
 
     return {
       api,
       run: async (action, value) => {
-        const ok = await run(action, value)
-        if (ok && store.getState().tray?.action.id === action.id) closeTray()
-        return ok
+        if (expired(action)) {
+          await renewUnderTray(action, value)
+          return false
+        }
+        const ran = await run(action, value)
+        if (ran === 'EXPIRED') await renewUnderTray(action, value)
+        if (ran === 'OK' && store.getState().tray?.action.id === action.id) closeTray()
+        return ran === 'OK'
       },
       tap: (action, value) => {
         const d = action.do
@@ -144,14 +260,27 @@ export const WaysAiProvider: React.FC<{
           if (d.url) openLink(d.url)
           return
         }
-        if (d.type === 'RUN') {
-          void run(action, value ?? null)
-          return
+        if (!expired(action)) return go(action, value ?? null)
+        void renew(action).then((renewed) => {
+          if (renewed.kind === 'OLD') return go(action, value ?? null)
+          // A button with a question opens today's one; a plain button is only renewed.
+          if (renewed.kind === 'FRESH' && renewed.action.do.type !== 'RUN') ask(renewed.action, value ?? null)
+        })
+      },
+      expired,
+      catchUp,
+      stop: async () => {
+        const turn = store.getState().turns.running
+        if (!turn) return
+        store.getState().setStopProblem(null)
+        store.getState().setTurns((t) => turnStopping(t, turn.messageId, true))
+        try {
+          // False: it had already ended, so the chat holds how.
+          if (!(await api.stop(turn.chatId, turn.messageId))) await catchUp()
+        } catch {
+          store.getState().setTurns((t) => turnStopping(t, turn.messageId, false))
+          store.getState().setStopProblem("That didn't stop. Try again.")
         }
-        const active = document.activeElement
-        returnFocus.current = active instanceof HTMLElement ? active : null
-        store.getState().setProblem(action.id, null)
-        store.getState().openTray({ action, value: value ?? null })
       },
       closeTray,
       olderCursor: () => cursor.current,
@@ -204,10 +333,10 @@ export const WaysAiProvider: React.FC<{
       },
 
       loadOlder: async () => {
-        const home = store.getState().home
+        const { shownChatId } = store.getState()
         const before = cursor.current
-        if (!home?.chat || !before) return
-        const page = await api.chat(home.chat.id, before)
+        if (!shownChatId || !before) return
+        const page = await api.chat(shownChatId, before)
         chat.getState().prependMessages(page.messages)
         cursor.current = page.nextCursor
       },
