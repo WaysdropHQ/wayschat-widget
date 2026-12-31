@@ -13,6 +13,12 @@ const item = (o) => ({
   amountNote: null, status: null, notice: null, tags: [], selected: false, disabled: false, actions: [], ...o,
 })
 
+/** A button that asks for a number first. */
+export const priceButton = (id, expiresAt) => ({
+  id, label: 'Set fee', style: 'DEFAULT', icon: 'wallet', expiresAt,
+  do: { type: 'INPUT', input: { type: 'NUMBER', unit: 'MONEY', currency: 'NGN', scale: 2, min: '10000', max: '500000000', suffix: null, rows: [] } },
+})
+
 export const orders = (rev = 1, accepted = false) => ({
   type: 'ITEMS', cardId: uuid(1), rev, kind: 'ORDER', title: 'Orders', note: '2 orders', layout: 'CAROUSEL', selection: null, footer: [],
   items: [
@@ -36,7 +42,7 @@ export const orders = (rev = 1, accepted = false) => ({
       status: { label: 'New', tone: 'INFO' }, lines: ['1x Coca-Cola 50cl (12 pack), Chips 150g'],
       amountNote: 'Pay on delivery', amount: money(1180000),
       notice: { text: 'Stock is low for 1 item', tone: 'WARN' },
-      actions: [act('expired:accept-o2', 'Accept', 'PRIMARY', { expiresAt: iso(-3) }), open('open-o2', 'Open', 'https://waysdrop.com/orders/WD-10247')],
+      actions: [act('expired:accept-o2', 'Accept', 'PRIMARY', { expiresAt: iso(-3) }), priceButton('expired:price-o2', iso(-3)), open('open-o2', 'Open', 'https://waysdrop.com/orders/WD-10247')],
     }),
     item({ id: 'o3', icon: 'order', title: '#WD-10246', subtitle: 'Ada Eze · Ikeja', status: { label: 'Preparing', tone: 'WARN' }, amountNote: 'Paid · Wallet', amount: money(560000), actions: [act('changed:ready-o3', 'Mark ready', 'PRIMARY')] }),
   ],

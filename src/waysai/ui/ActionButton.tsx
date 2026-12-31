@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { css } from '@emotion/css'
 import { useWaysAi } from '../controller'
 import { useWaysAiStore } from '../store'
@@ -6,24 +6,6 @@ import type { Action } from '../types'
 import { Icon } from './icons'
 import { currentProblem, problemMessage } from './useProblem'
 import { ui } from './styles'
-
-/** True once `expiresAt` has passed. One timer, set for the moment of expiry. */
-export const useExpired = (expiresAt: string | null): boolean => {
-  const at = expiresAt ? Date.parse(expiresAt) : null
-  const [expired, setExpired] = useState(() => at !== null && at <= Date.now())
-  useEffect(() => {
-    if (at === null) return undefined
-    const wait = at - Date.now()
-    if (wait <= 0) {
-      setExpired(true)
-      return undefined
-    }
-    // setTimeout caps at 2^31 ms; a card that lives longer than 24 days can re-check later.
-    const t = setTimeout(() => setExpired(Date.now() >= at), Math.min(wait, 2 ** 31 - 1))
-    return () => clearTimeout(t)
-  }, [at])
-  return expired
-}
 
 type ButtonProps = {
   action: Action
@@ -38,19 +20,28 @@ type ButtonProps = {
 export const ActionButton: React.FC<ButtonProps> = ({ action, style, disabled, onPress, className }) => {
   const waysai = useWaysAi()
   const busy = useWaysAiStore((s) => action.id in s.busy)
-  const expired = useExpired(action.expiresAt)
-  const off = disabled || expired
+  const fresh = useWaysAiStore((s) => s.freshId === action.id)
+  const ref = useRef<HTMLButtonElement>(null)
+  // Just renewed: the next tap is on this one.
+  useEffect(() => {
+    if (!fresh) return
+    ref.current?.focus({ preventScroll: true })
+    // All of it: in a sideways list a button half in sight counts as seen to the browser.
+    ref.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [fresh])
   return (
     <button
+      ref={ref}
       type="button"
+      data-wds-action={action.id}
       className={`${ui.btn(style ?? action.style)}${className ? ` ${className}` : ''}`}
-      disabled={off || busy}
+      disabled={disabled || busy}
       aria-busy={busy || undefined}
-      aria-disabled={off || busy || undefined}
+      aria-disabled={disabled || busy || undefined}
       onClick={() => (onPress ? onPress() : waysai.tap(action))}
     >
       {busy ? <span className={ui.spinner} aria-hidden="true" /> : action.icon ? <Icon name={action.icon} size={16} /> : null}
-      <span>{expired ? `${action.label} (expired)` : action.label}</span>
+      <span>{action.label}</span>
     </button>
   )
 }

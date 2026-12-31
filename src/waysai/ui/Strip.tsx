@@ -38,10 +38,10 @@ const StripCard: React.FC<{ item: StripItem }> = ({ item }) => {
   )
 }
 
-/** "Needs your action": what is waiting, from live data. Open by default; a person can fold it away. */
+/** "Needs your action": what is waiting, from live data. One line until the person opens it. */
 export const StripView: React.FC = () => {
   const strip = useWaysAiStore((s) => s.strip)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const bodyId = useId()
   if (!strip || strip.count === 0) return null
   return (
@@ -65,6 +65,8 @@ export const StripView: React.FC = () => {
 const styles = {
   wrap: css`
     flex-shrink: 0;
+    max-height: 40%;
+    overflow-y: auto;
     background: var(--wds-surface);
     border-top: 1px solid var(--wds-border);
     border-radius: 16px 16px 0 0;

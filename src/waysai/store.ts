@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { nextText, NO_TURNS, type Turns } from './turn'
 import type { Action, ActionProblem, ActionValue, Card, CardUpdate, Strip, WaysAiHome } from './types'
 
 /** What sits in the tray above the composer while the person answers a button. */
@@ -7,6 +8,8 @@ export type Tray = {
   readonly action: Action
   /** An answer already given (a picker's chosen ids) that a confirm sheet sends on yes. */
   readonly value: ActionValue | null
+  /** Stays the same when the button is renewed under an open sheet, so what was typed stays. */
+  readonly key: number
 }
 
 export type ProblemView = {
@@ -29,8 +32,19 @@ export type WaysAiState = {
   problems: Readonly<Record<string, ProblemView>>
   /** When each action was last started (ms): a problem older than a later tap is stale. */
   started: Readonly<Record<string, number>>
+  /** The WaysAI chat whose messages are on screen; null until one is known. */
+  shownChatId: string | null
   /** The reply as it is written, by message id. */
   streaming: Readonly<Record<string, string>>
+  turns: Turns
+  /** Why the last Stop did not reach the server. */
+  stopProblem: string | null
+  /** The answer that was being made never came, also after reading the chat again. */
+  unanswered: boolean
+  /** The button just renewed: it takes the keyboard and says to tap again. */
+  freshId: string | null
+  /** Buttons this device still calls past due after renewing, or that can't be renewed: never sent round again. */
+  renewed: Readonly<Record<string, true>>
   tray: Tray | null
   /** The single polite live-region sentence. */
   announcement: string
@@ -48,7 +62,15 @@ type WaysAiActions = {
   setProblem: (actionId: string, problem: ProblemView['problem'] | null) => void
   setStreaming: (messageId: string, text: string) => void
   clearStreaming: (messageId?: string) => void
-  openTray: (tray: Tray | null) => void
+  openTray: (tray: Pick<Tray, 'action' | 'value'> | null) => void
+  /** The open sheet now answers to another button (a renewed one). */
+  retargetTray: (action: Action) => void
+  setShownChat: (chatId: string | null) => void
+  setTurns: (next: (turns: Turns) => Turns) => void
+  setStopProblem: (words: string | null) => void
+  setUnanswered: (unanswered: boolean) => void
+  setFresh: (actionId: string) => void
+  markRenewed: (actionId: string) => void
   announce: (text: string) => void
   jump: (messageId: string, cardId: string) => void
   /** A new chat or another profile: nothing of the old thread carries over. */
@@ -65,7 +87,13 @@ const initial: WaysAiState = {
   busy: {},
   problems: {},
   started: {},
+  shownChatId: null,
   streaming: {},
+  turns: NO_TURNS,
+  stopProblem: null,
+  unanswered: false,
+  freshId: null,
+  renewed: {},
   tray: null,
   announcement: '',
   jumpTo: null,
@@ -94,7 +122,9 @@ export const useWaysAiStore = create<WaysAiState & WaysAiActions>((set) => ({
       const next = { ...state.busy }
       if (busy) next[actionId] = true
       else delete next[actionId]
-      return busy ? { busy: next, started: { ...state.started, [actionId]: Date.now() } } : { busy: next }
+      return busy
+        ? { busy: next, started: { ...state.started, [actionId]: Date.now() }, freshId: state.freshId === actionId ? null : state.freshId }
+        : { busy: next }
     }),
   setProblem: (actionId, problem) =>
     set((state) => {
@@ -103,13 +133,8 @@ export const useWaysAiStore = create<WaysAiState & WaysAiActions>((set) => ({
       else delete next[actionId]
       return { problems: next }
     }),
-  // The text is the whole reply so far: keep the longest, so a late older event can't shorten it.
   setStreaming: (messageId, text) =>
-    set((state) => {
-      const have = state.streaming[messageId]
-      if (have !== undefined && have.length > text.length) return {}
-      return { streaming: { ...state.streaming, [messageId]: text } }
-    }),
+    set((state) => ({ streaming: { ...state.streaming, [messageId]: nextText(state.streaming[messageId], text) } })),
   clearStreaming: (messageId) =>
     set((state) => {
       if (messageId === undefined) return { streaming: {} }
@@ -118,10 +143,18 @@ export const useWaysAiStore = create<WaysAiState & WaysAiActions>((set) => ({
       delete next[messageId]
       return { streaming: next }
     }),
-  openTray: (tray) => set({ tray }),
+  openTray: (tray) => set((state) => ({ tray: tray ? { ...tray, key: (state.tray?.key ?? 0) + 1 } : null })),
+  retargetTray: (action) => set((state) => (state.tray ? { tray: { ...state.tray, action } } : {})),
+  setShownChat: (shownChatId) => set({ shownChatId }),
+  setTurns: (next) => set((state) => ({ turns: next(state.turns) })),
+  setStopProblem: (stopProblem) => set({ stopProblem }),
+  setUnanswered: (unanswered) => set({ unanswered }),
+  setFresh: (freshId) => set({ freshId }),
+  markRenewed: (actionId) => set((state) => ({ renewed: { ...state.renewed, [actionId]: true } })),
   announce: (announcement) => set({ announcement }),
   jump: (messageId, cardId) => set((state) => ({ jumpTo: { messageId, cardId, n: (state.jumpTo?.n ?? 0) + 1 } })),
-  resetThread: () => set({ cards: {}, busy: {}, problems: {}, started: {}, streaming: {}, tray: null, jumpTo: null }),
+  resetThread: () =>
+    set({ cards: {}, busy: {}, problems: {}, started: {}, shownChatId: null, streaming: {}, turns: NO_TURNS, stopProblem: null, unanswered: false, freshId: null, renewed: {}, tray: null, jumpTo: null }),
   reset: () => set(initial),
 }))
 

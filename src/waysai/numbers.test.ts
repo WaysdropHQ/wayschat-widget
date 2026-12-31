@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkRange, compareWhole, groupThousands, pressKey, scaledToTyped, typedToScaled } from './numbers'
+import { checkRange, compareWhole, groupThousands, pressKey, scaledToTyped, typedComma, typedToScaled } from './numbers'
 
 test('typed text becomes a whole-number string at the scale', () => {
   assert.equal(typedToScaled('2500', 2), '250000')
@@ -69,4 +69,14 @@ test('thousands grouping keeps the typed fraction', () => {
   assert.equal(groupThousands('1234567.5'), '1,234,567.5')
   assert.equal(groupThousands('999'), '999')
   assert.equal(groupThousands('1000.'), '1,000.')
+})
+
+test('a comma typed on a phone keyboard is the decimal point, never dropped', () => {
+  assert.equal(typedComma('2', '2,'), '2.')
+  assert.equal(typedComma('1,000', '1,000,'), '1,000.')
+  assert.equal(typedComma('', ','), '.')
+  assert.equal(typedComma('25', '2,5'), '2.5')
+  // A digit, a deletion and our own grouping are left as they are.
+  assert.equal(typedComma('1,000', '1,0005'), '1,0005')
+  assert.equal(typedComma('1,000', '1,00'), '1,00')
 })

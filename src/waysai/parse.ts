@@ -35,6 +35,8 @@ import type {
   Strip,
   StripItem,
   Tone,
+  TurnNews,
+  TurnState,
   WaysAiHome,
   WaysAiProfile,
 } from './types'
@@ -528,6 +530,16 @@ const parseProblemRaw = (body: unknown): ActionProblem | null => {
   }
 }
 
+const TURN_STATES: ReadonlySet<string> = new Set(['WORKING', 'DONE', 'STOPPED', 'FAILED'])
+
+const parseTurnNewsRaw = (v: unknown): TurnNews | null => {
+  if (!isRec(v) || typeof v.state !== 'string' || !TURN_STATES.has(v.state)) return null
+  const chatId = str(v.chatId, MAX_ID)
+  const messageId = str(v.messageId, MAX_ID)
+  if (!chatId || !messageId) return null
+  return { chatId, messageId, state: v.state as TurnState, text: text(v.text, 200), canStop: v.canStop === true, canRetry: v.canRetry === true }
+}
+
 /** Both envelopes: `{ success, data }` and the bare shape. */
 export const unwrap = (body: unknown): unknown =>
   isRec(body) && 'data' in body && ('success' in body || 'message' in body) ? body.data : body
@@ -538,3 +550,4 @@ export const parseHome = guarded(parseHomeRaw)
 export const parseStrip = guarded(parseStripRaw)
 export const parseChatList = guarded(parseChatListRaw)
 export const parseProblem = guarded(parseProblemRaw)
+export const parseTurnNews = guarded(parseTurnNewsRaw)

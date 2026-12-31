@@ -22,6 +22,9 @@ const state = {
   flaky: new Set(),
   log: [],
   chats: structuredClone(fx.chatList),
+  // Set from the outside with /__set: how a button is renewed ('same', 'gone', 'none' for a server without it).
+  renew: 'same',
+  turns: new Map(),
 }
 
 const json = (res, status, body) => {
@@ -60,6 +63,61 @@ function runAction(id, value) {
   return { messages: [bubble(label), botMsg(`Done: ${id}${value ? `. You sent ${JSON.stringify(value)}` : ''}`)], cards: [], strip: null }
 }
 
+/** The old button's card again: with a fresh button in its place, or without it when it can't be done any more. */
+function renew(id) {
+  const gone = state.renew === 'gone'
+  const card = structuredClone(state.ordersCard)
+  card.rev += 1
+  let fresh = null
+  for (const it of card.items) {
+    it.actions = it.actions.flatMap((a) => {
+      if (a.id !== id) return [a]
+      if (gone) return []
+      fresh = { ...a, id: a.id.replace(/^expired:/, 'ok:'), expiresAt: new Date(Date.now() + 600_000).toISOString() }
+      return [fresh]
+    })
+  }
+  state.ordersCard = card
+  return { cards: [{ messageId: 'm-orders', card }], action: fresh, messages: gone ? [botMsg('Order #WD-10247 is already accepted.')] : [], strip: null }
+}
+
+/** One answer with its `waysai-turn` events. The words typed pick the case: slow, rounds, failed, lost. */
+async function turn(socket, text) {
+  const id = `w-${Date.now()}`
+  const record = { stopped: false }
+  state.turns.set(id, record)
+  const news = (stateName, words, canRetry = false) => socket.emit('waysai-turn', { chatId: 'chat-1', messageId: id, state: stateName, text: words, canStop: stateName === 'WORKING', canRetry })
+  const delta = (t) => socket.emit('waysai-delta', { chatId: 'chat-1', messageId: id, text: t })
+  const say = (content) => socket.emit('support-new-message', { chatId: 'chat-1', message: { id, direction: 'OUTBOUND', senderRole: 'BOT', type: 'TEXT', content, createdAt: new Date().toISOString(), attachments: [] } })
+  const wait = async (ms) => { for (let t = 0; t < ms && !record.stopped; t += 100) await sleep(100) }
+  news('WORKING', 'Working on it')
+  // An answer that goes quiet: nothing more is ever sent.
+  if (text.includes('lost')) return
+  if (text.includes('rounds')) {
+    delta("I'll check your sales for this week and your orders first.")
+    await wait(1500)
+    news('WORKING', 'Checking your sales')
+    await wait(2500)
+    delta('You sold')
+    await wait(3000)
+  } else {
+    news('WORKING', 'Checking your sales')
+    await wait(text.includes('slow') ? 9000 : 2500)
+  }
+  if (record.stopped) {
+    await sleep(900)
+    say('Stopped. Nothing was changed.')
+    news('STOPPED', null)
+  } else if (text.includes('failed')) {
+    say("I couldn't answer that.")
+    news('FAILED', null, true)
+  } else {
+    say('You sold 14 items this week, mostly Ofada Rice 2kg.')
+    news('DONE', null)
+  }
+  state.turns.delete(id)
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin ?? '*')
@@ -70,6 +128,7 @@ const server = http.createServer(async (req, res) => {
 
   const p = url.pathname
   if (p === '/__log') return json(res, 200, state.log)
+  if (p === '/__set') { for (const [k, v] of url.searchParams) state[k] = v; return json(res, 200, {}) }
   if (p === '/__reset') { Object.assign(state, { ordersCard: fx.orders(1, false), changesCard: fx.changes(1), weightCard: fx.weightQuestion(1), log: [], chats: structuredClone(fx.chatList) }); state.flaky.clear(); return json(res, 200, {}) }
   if (p === '/__push') {
     // Another device changed a card: the same change goes out on the socket.
@@ -109,6 +168,18 @@ const server = http.createServer(async (req, res) => {
       const messages = id === 'chat-1' ? fx.conversation(state) : [fx.conversation(state)[0]]
       if (profileId === 'p-personal') return ok(res, { chat: null, messages: [], nextCursor: null })
       return ok(res, { chat, messages, nextCursor: null, ...(resume ? {} : {}) })
+    }
+    const stopMatch = p.match(/^\/v2\/waysai\/chats\/[^/]+\/stop$/)
+    if (stopMatch && req.method === 'POST') {
+      const turn = state.turns.get(JSON.parse(raw.toString()).messageId)
+      if (turn) turn.stopped = true
+      return ok(res, { stopping: !!turn })
+    }
+    const renewMatch = p.match(/^\/v2\/waysai\/actions\/([^/]+)\/renew$/)
+    if (renewMatch && req.method === 'POST') {
+      if (state.renew === 'none') return json(res, 404, { statusCode: 404, message: 'Cannot POST' })
+      await sleep(700)
+      return ok(res, renew(decodeURIComponent(renewMatch[1])))
     }
     const actionMatch = p.match(/^\/v2\/waysai\/actions\/(.+)$/)
     if (actionMatch && req.method === 'POST') {
@@ -151,6 +222,8 @@ io.on('connection', (socket) => {
     const text = String(dto.content ?? '')
     const mine = { id: `s-${Date.now()}`, direction: 'INBOUND', senderRole: auth.token ? 'USER' : 'VISITOR', type: 'TEXT', content: text, createdAt: new Date().toISOString() }
     socket.emit('support-message-sent', { chatId: 'chat-1', message: mine })
+    if (/slow|rounds|failed|lost/.test(text)) return void turn(socket, text)
+    if (text.includes('question')) return void socket.emit('support-new-message', { chatId: 'chat-1', message: botMsg('How much does it weigh when packed?', [{ ...fx.weightQuestion(1), cardId: fx.uuid(60) }]) })
     socket.emit('support-typing', { chatId: 'chat-1', isTyping: true, actor: 'WAYSAI' })
     await sleep(500)
     const reply = 'Sure. Here is what I found for you, and a card you can act on right away.'

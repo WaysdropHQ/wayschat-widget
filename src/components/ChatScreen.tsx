@@ -9,6 +9,9 @@ import { useWaysAi } from "../waysai/controller";
 import { latestCard, useWaysAiStore } from "../waysai/store";
 import { answerAction } from "../waysai/ui/OtherCards";
 import { checkRange, typedToScaled } from "../waysai/numbers";
+import { askedBefore } from "../waysai/turn";
+import { isPhone } from "../waysai/ui/usePhone";
+import { WorkingLine } from "../waysai/ui/Working";
 import type { QuestionCard } from "../waysai/types";
 import { Icon } from "../waysai/ui/icons";
 import { ProfileSwitcher, Suggestions } from "../waysai/ui/Menus";
@@ -105,6 +108,12 @@ export const ChatScreen: React.FC<Props> = ({
   const announcement = useWaysAiStore((s) => s.announcement);
   const streamingCount = useWaysAiStore((s) => Object.keys(s.streaming).length);
   const jumpTo = useWaysAiStore((s) => s.jumpTo);
+  const shownChatId = useWaysAiStore((s) => s.shownChatId);
+  const running = useWaysAiStore((s) => s.turns.running);
+  const ended = useWaysAiStore((s) => s.turns.ended);
+  const streaming = useWaysAiStore((s) => s.streaming);
+  const stopProblem = useWaysAiStore((s) => s.stopProblem);
+  const unanswered = useWaysAiStore((s) => s.unanswered);
   const isWaysAi = homeStatus === "ready";
   const online = useOnline();
 
@@ -120,12 +129,19 @@ export const ChatScreen: React.FC<Props> = ({
   const cards = useWaysAiStore((s) => s.cards);
   const lastBot = useMemo(() => [...messages].reverse().find((m) => m.senderRole === "BOT"), [messages]);
   const question = useMemo(() => openQuestion(lastBot, cards), [lastBot, cards]);
+  // The answer can be here before its end is heard of.
+  const working = running && !messages.some((m) => m.id === running.messageId) ? running : null;
+  // "Try again" sends the words once more: under an answer that failed, or one that never came.
+  const last = messages[messages.length - 1];
+  const failed = last && !working && last.senderRole === "BOT" && ended[last.id]?.state === "FAILED" && ended[last.id]?.canRetry ? askedBefore(messages, last.id) : null;
+  const unsaid = unanswered && last && !working && last.direction === "INBOUND" && !last.file ? last.content : null;
+  const again = failed ?? unsaid ?? null;
 
   const smooth = (): ScrollBehavior => (reduceMotion() ? "auto" : "smooth");
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: smooth() });
-  }, [messages, typingActor, streamingCount, tray]);
+  }, [messages, typingActor, streamingCount, tray, working?.words, again, unanswered]);
 
   // Say a new reply once, in the polite live region. The first load is not news.
   useEffect(() => {
@@ -141,7 +157,8 @@ export const ChatScreen: React.FC<Props> = ({
     // A question that arrives live opens its answer tray (the keypad, the list). History does not.
     const asked = last.senderRole === "BOT" ? openQuestion(last, useWaysAiStore.getState().cards) : null;
     const action = asked ? answerAction(asked) : null;
-    if (action && !useWaysAiStore.getState().tray) waysai.tap(action);
+    // Not on a phone: it would cover the chat before the person has read the question.
+    if (action && !isPhone() && !useWaysAiStore.getState().tray) waysai.tap(action);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
@@ -203,8 +220,10 @@ export const ChatScreen: React.FC<Props> = ({
 
   const sendText = (text: string) => {
     setHistoryOpen(false);
+    useWaysAiStore.getState().setUnanswered(false);
     // With a question waiting, a typed answer that fits it goes to the question; anything else is a normal message.
-    const accepts = question?.input?.accepts;
+    // So does one for a button that ran out: renewing it would lose the words.
+    const accepts = question?.input && !waysai.expired(question.input.submit) ? question.input.accepts : undefined;
     if (question?.input && accepts?.type === "TEXT" && text.length <= accepts.maxLength) {
       void waysai.run(question.input.submit, { type: "TEXT", value: text });
       return;
@@ -221,6 +240,8 @@ export const ChatScreen: React.FC<Props> = ({
 
   const showSuggestions = isWaysAi && messages.length === 0 && !historyOpen && !tray && (home?.suggestions.length ?? 0) > 0;
   const loading = homeStatus === "loading" && messages.length === 0;
+  const switches = isWaysAi && !isClosed && (home?.profiles.length ?? 0) > 1;
+  const dot = <span className={styles.statusDot(connected)} aria-hidden="true" />;
 
   return (
     <div
@@ -239,12 +260,17 @@ export const ChatScreen: React.FC<Props> = ({
         </button>
 
         <div className={styles.headerCenter}>
-          <h2 className={styles.headerTitle}>{isWaysAi ? "WaysAI" : "Support"}</h2>
-          {isClosed ? (
+          <h2 className={switches ? ui.srOnly : styles.headerTitle}>{isWaysAi ? "WaysAI" : "Support"}</h2>
+          {switches ? (
+            <>
+              <ProfileSwitcher title={<>WaysAI {dot}</>} />
+              <span className={ui.srOnly}>{connected ? "Online" : "Connecting..."}</span>
+            </>
+          ) : isClosed ? (
             <span className={styles.closedPill}>Closed</span>
           ) : (
             <>
-              <span className={styles.statusDot(connected)} aria-hidden="true" />
+              {dot}
               <span className={styles.statusLabel}>{connected ? "Online" : "Connecting..."}</span>
             </>
           )}
@@ -283,13 +309,6 @@ export const ChatScreen: React.FC<Props> = ({
         </button>
       </div>
 
-      {isWaysAi && !tray && (home?.profiles.length ?? 0) > 1 && (
-        <div className={styles.profileRow}>
-          <span className={styles.profileLabel}>Acting as</span>
-          <ProfileSwitcher />
-        </div>
-      )}
-
       {!online && (
         <div className={styles.offline} role="status">
           You are offline. Buttons and messages will work again when you are back online.
@@ -299,7 +318,7 @@ export const ChatScreen: React.FC<Props> = ({
       {historyOpen ? (
         <div className={styles.messagesWrap}>
           <Suspense fallback={<div className={styles.emptyState}>Loading...</div>}>
-            <History currentId={home?.chat?.id ?? null} onDone={closeHistory} />
+            <History currentId={shownChatId ?? home?.chat?.id ?? null} onDone={closeHistory} />
           </Suspense>
         </div>
       ) : (
@@ -334,7 +353,18 @@ export const ChatScreen: React.FC<Props> = ({
               <MessageBubble key={msg.id} message={msg} />
             ))}
             <StreamingBubbles messages={messages} />
-            {typingActor && !isClosed && streamingCount === 0 && <TypingBubble actor={typingActor} />}
+            {working && (working.atWork || !streaming[working.messageId]) && <WorkingLine turn={working} />}
+            {typingActor && !isClosed && streamingCount === 0 && !working && <TypingBubble actor={typingActor} />}
+            {unsaid && (
+              <p className={styles.noAnswer} role="status">
+                No answer yet.
+              </p>
+            )}
+            {again && !isClosed && (
+              <button type="button" className={styles.again(!!failed)} disabled={!connected} onClick={() => onSendText(again)}>
+                Try again
+              </button>
+            )}
             <div ref={bottomRef} />
           </div>
 
@@ -361,7 +391,10 @@ export const ChatScreen: React.FC<Props> = ({
         isClosed={isClosed}
         acceptedFileTypes={acceptedFileTypes}
         withMenu={isWaysAi}
-        placeholder={isWaysAi ? (question || tray ? "Type your answer" : "Ask WaysAI or type a command") : undefined}
+        placeholder={isWaysAi ? (question || tray ? "Type your answer" : "Ask WaysAI") : undefined}
+        working={working?.canStop ? working : null}
+        onStop={() => void waysai.stop()}
+        problem={working ? stopProblem : null}
       />
 
       <div className={ui.srOnly} role="status" aria-live="polite" aria-atomic="true">
@@ -436,19 +469,6 @@ const styles = {
       display: none;
     }
   `,
-  profileRow: css`
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 14px;
-    background: var(--wds-bg);
-    border-bottom: 1px solid var(--wds-border);
-    flex-shrink: 0;
-  `,
-  profileLabel: css`
-    font-size: 12px;
-    color: var(--wds-muted);
-  `,
   offline: css`
     flex-shrink: 0;
     padding: 8px 14px;
@@ -521,6 +541,29 @@ const styles = {
     cursor: pointer;
     box-shadow: 0 2px 8px color-mix(in oklch, var(--wds-fg) 14%, transparent);
     &:hover { color: var(--wds-primary); border-color: var(--wds-primary); }
+    ${focusRing}
+  `,
+  noAnswer: css`
+    margin: 0;
+    flex-shrink: 0;
+    font-size: 12.5px;
+    color: var(--wds-muted);
+    text-align: right;
+  `,
+  again: (underAnswer: boolean) => css`
+    flex-shrink: 0;
+    align-self: ${underAnswer ? "flex-start" : "flex-end"};
+    min-height: 44px;
+    padding: 0 4px;
+    margin-top: -6px;
+    border: none;
+    background: none;
+    color: var(--wds-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    &:disabled { opacity: 0.5; cursor: default; }
     ${focusRing}
   `,
   botLabel: css`
